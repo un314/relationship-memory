@@ -9,13 +9,14 @@ import { clamp, round } from '../core/util.js';
 const POSITIVE = {
   开心: 0.8, 高兴: 0.7, 喜欢: 0.6, 谢谢: 0.4, 爱: 0.9, 棒: 0.8, 舒服: 0.5,
   升职: 0.8, 顺利: 0.5, 幸福: 0.8, 笑: 0.35, 放心: 0.4, 期待: 0.5,
+  踏实: 0.5, 满足: 0.6, 默契: 0.5,
 };
 
 const NEGATIVE = {
   难过: -0.8, 伤心: -0.8, 生气: -0.8, 烦: -0.7, 讨厌: -0.9, 累: -0.4,
   失望: -0.75, 痛: -0.6, 崩溃: -0.9, 焦虑: -0.65, 怕: -0.6, 火大: -0.85,
   憋屈: -0.7, 被骂: -0.7, 不喜欢: -0.85, 滚: -0.95, 闭嘴: -0.9, 废物: -0.95,
-  孤独: -0.7, 委屈: -0.7, 压力: -0.5, 失眠: -0.55,
+  孤独: -0.7, 委屈: -0.7, 压力: -0.5, 失眠: -0.55, 笨: -0.7, 蠢: -0.75,
 };
 
 const INTENSIFIERS = ['非常', '太', '特别', '很', '真的', '超级', '极其'];
@@ -24,6 +25,7 @@ const HIGH_DOMINANCE = ['我要', '必须', '决定', '一定', '不要', '我�
 const ACCOUNT_MARKERS = [
   '因为', '由于', '当时', '那时候', '我那天', '心情', '压力', '被骂',
   '委屈', '憋屈', '状态不好', '迁怒', '不是针对你', '后来想想',
+  '刚才', '太急', '故障', '把火撒', '失控', '冲动', '出气', '冷静',
 ];
 
 // 确定度线索：只记录“说话有多笃定”，不把笃定等同于情绪强度。
@@ -41,9 +43,21 @@ const NORM_MARKERS = ['应该', '不该', '凭什么', '公平', '过分', '欺�
 // 目标线索：想要/避免/失去的痕迹。
 const GOAL_MARKERS = ['想要', '希望', '期待', '需要', '不想', '害怕失去', '失去', '必须'];
 
-const AGGRESSION = /(滚|闭嘴|讨厌你|不喜欢你|废物|没用|别理我|烦死|你根本|不想跟你)/;
+export const TARGET_TYPES = ['ai', 'self', 'third_party', 'task', 'general'];
+
+const TASK_TARGET = /(bug|报错|异常|代码|逻辑|接口|脚本|方法|方案|功能|需求|文档|配置|环境|测试|编译|部署|程序|系统|这行|这段|这个思路|这个办法|流程|项目|故障)/i;
+const THIRD_PARTY_TARGET = /(客户|老板|领导|上司|同事|甲方|乙方|产品经理|运营|老师|同学|室友|邻居|房东|物业|客服|爸|妈|家人|亲戚|前任|他们|她们|那个人|别人)/;
+const SELF_TARGET = /(整个人|心里|头疼|失眠|焦虑|委屈|撑不住|崩溃|难过|伤心|孤独|我今天|我自己)/;
+
+// 明确指向 AI 的人身攻击、排斥或敌意
+const AI_HOSTILITY = /(你真是废物|你就是废物|你太废|废物|滚出去|滚开|你滚|^滚[！!。.\s]*$|闭嘴|讨厌你|不喜欢你|别理我|不想跟你|不理你|烦死你|听不懂人话|你根本没用|你真没用|你好蠢|你真蠢|你真笨|别烦我|凶我|真让我火大)/;
+// 东亚式情感勒索：表面“为你好”包装 + 贬低/控制越界
+const GUILT_TRIP_SURFACE = /(为了你好|为你好|都是为你|替你着想|关心你才|爱你才|对你好才|嫌弃你才|严厉是为)/;
+const GUILT_TRIP_BELITTLE = /(骂你|说你|批评你|怎么这么笨|这么笨|笨|蠢|没用|废物|不懂事|不争气|太差|丢人|长点心|听话|就得听我的)/;
+
+const AGGRESSION = /(滚|闭嘴|讨厌你|不喜欢你|废物|别理我|烦死|不想跟你|听不懂人话|你根本没用|别烦我|真让我火大)/;
 const APOLOGY = /(对不起|抱歉|我错了|我道歉|是我不对)/;
-const CONFLICT = /(吵架|吵了|生气|讨厌|火大|烦死|失望|不想理|不喜欢你|滚|闭嘴|废物|凶我)/;
+const CONFLICT = /(吵架|吵了|生气|讨厌|火大|烦死|失望|不想理|不喜欢你|滚|闭嘴|废物|凶我|别理我|不想跟你|听不懂人话|别烦我)/;
 const PROMISE = /(答应|保证|我会|承诺|一定)/;
 const HELP = /(帮我|怎么办|求助|教教我|不会做|不知道该怎么)/;
 const DISCLOSURE = /(其实我|告诉你|秘密|小时候|从来没|第一次说|说实话)/;
@@ -53,35 +67,85 @@ function countHits(list, raw) {
   return list.filter((word) => raw.includes(word)).length;
 }
 
+function detectGuiltTrip(raw) {
+  return GUILT_TRIP_SURFACE.test(raw) && GUILT_TRIP_BELITTLE.test(raw);
+}
+
+/**
+ * 目标消歧：分辨情绪/反馈指向的是 AI 本身、用户自己、第三方、具体任务/代码，还是一般境况。
+ */
+export function resolveTarget(text) {
+  const raw = String(text ?? '');
+  const guiltTrip = detectGuiltTrip(raw);
+  if (guiltTrip) return raw.includes('你') ? 'ai' : 'general';
+  if (AI_HOSTILITY.test(raw)) return 'ai';
+
+  // 中文“你根本不知道 + 第三方”属于向 AI 倾诉第三方糟心事，而非攻击 AI
+  if (THIRD_PARTY_TARGET.test(raw)) return 'third_party';
+  if (TASK_TARGET.test(raw)) return 'task';
+
+  const hasYou = raw.includes('你');
+  if (hasYou) return 'ai';
+  if (SELF_TARGET.test(raw) || raw.includes('我')) return 'self';
+  return 'general';
+}
+
 /**
  * 读取一句话的感知线索。所有数值有界；没有证据时给中性值，而不是给“平静”。
  * 返回：
- *   polarity     词面褒贬，-1..1（不是情绪效价）
- *   intensity    语气强度，0..1
- *   certainty    说话确定度，0..1
- *   agency       归因指向（self / other / circumstance）及其权重
- *   norm         规范线索强度，0..1
- *   goal         目标线索强度，0..1
- *   dominanceHint 语气里的掌控/无力线索，0..1
+ *   polarity           综合有效褒贬，-1..1（表面与意图不一致时以真实意图为准）
+ *   surfacePolarity    词面表层褒贬，-1..1
+ *   intentPolarity     真实意图褒贬，-1..1
+ *   boundaryViolation  边界侵犯/情感勒索/人身攻击线索，0..1
+ *   target             情绪/反馈指向（ai / self / third_party / task / general）
+ *   intensity          语气强度，0..1
+ *   certainty          说话确定度，0..1
+ *   agency             归因指向（self / other / circumstance）及其权重
+ *   norm               规范线索强度，0..1
+ *   goal               目标线索强度，0..1
+ *   dominanceHint      语气里的掌控/无力线索，0..1
  */
 export function readCues(text) {
   const raw = String(text ?? '');
-  let score = 0;
+  let posScore = 0;
+  let negScore = 0;
   let hits = 0;
   for (const [word, weight] of Object.entries(POSITIVE)) {
-    if (raw.includes(word)) { score += weight; hits += 1; }
+    if (raw.includes(word)) { posScore += weight; hits += 1; }
   }
   for (const [word, weight] of Object.entries(NEGATIVE)) {
-    if (raw.includes(word)) { score += weight; hits += 1; }
+    if (raw.includes(word)) { negScore += weight; hits += 1; }
   }
-  const polarity = clamp(score, -1, 1);
+
+  const target = resolveTarget(raw);
+  const guiltTrip = detectGuiltTrip(raw);
+  const explicitAiHostility = AI_HOSTILITY.test(raw);
+
+  let surfacePolarity = clamp(posScore + negScore, -1, 1);
+  let intentPolarity = surfacePolarity;
+  let boundaryViolation = 0;
+
+  if (guiltTrip) {
+    // 表面“为了你好”包装，实为贬低/控制越界
+    surfacePolarity = round(clamp(Math.max(0.45, posScore + 0.45), 0.2, 1), 3);
+    intentPolarity = round(clamp(Math.min(-0.7, negScore - 0.35), -1, -0.5), 3);
+    boundaryViolation = 0.8;
+    hits = Math.max(hits, 2);
+  } else if (explicitAiHostility) {
+    intentPolarity = round(clamp(Math.min(surfacePolarity, -0.7), -1, -0.4), 3);
+    boundaryViolation = 0.75;
+    hits = Math.max(hits, 2);
+  }
+
+  const polarity = guiltTrip ? intentPolarity : clamp(surfacePolarity, -1, 1);
 
   const intensifierCount = countHits(INTENSIFIERS, raw);
   const exclamations = (raw.match(/[!！]/g) ?? []).length;
   const repeated = (raw.match(/(.)\1{2,}/g) ?? []).length;
   const intensity = clamp(
     0.15 + 0.12 * intensifierCount + 0.18 * exclamations + 0.15 * repeated
-      + 0.35 * Math.abs(polarity),
+      + 0.35 * Math.abs(polarity)
+      + 0.2 * boundaryViolation,
   );
 
   const certainHigh = countHits(CERTAIN_HIGH, raw);
@@ -102,7 +166,7 @@ export function readCues(text) {
       : 'unknown',
   };
 
-  const norm = clamp(0.2 * countHits(NORM_MARKERS, raw), 0, 1);
+  const norm = clamp(0.2 * countHits(NORM_MARKERS, raw) + (guiltTrip ? 0.5 : 0), 0, 1);
   const goal = clamp(0.25 * countHits(GOAL_MARKERS, raw), 0, 1);
 
   const lowCount = countHits(LOW_DOMINANCE, raw);
@@ -111,6 +175,10 @@ export function readCues(text) {
 
   return {
     polarity: round(polarity, 3),
+    surfacePolarity: round(surfacePolarity, 3),
+    intentPolarity: round(intentPolarity, 3),
+    boundaryViolation: round(boundaryViolation, 3),
+    target,
     intensity: round(intensity, 3),
     certainty: round(certainty, 3),
     agency,
@@ -121,22 +189,40 @@ export function readCues(text) {
   };
 }
 
-export function detectType(text) {
+export function detectType(text, cues = null) {
   const raw = String(text ?? '');
-  if (CONFLICT.test(raw)) return 'conflict';
+  const safeCues = cues ?? readCues(raw);
   if (APOLOGY.test(raw)) return 'repair';
+  if (CONFLICT.test(raw)) {
+    // 吐槽任务/Bug、第三方或自述疲惫不算与 AI 的人际冲突
+    if (safeCues.target === 'ai' || (safeCues.target === 'general' && AI_HOSTILITY.test(raw))) {
+      return 'conflict';
+    }
+  }
   if (PROMISE.test(raw)) return 'promise';
   if (HELP.test(raw)) return 'help';
   if (DISCLOSURE.test(raw)) return 'disclosure';
   return 'casual';
 }
 
-export function isAggressive(text) {
-  return AGGRESSION.test(String(text ?? ''));
+export function isAggressive(text, clues = null) {
+  const raw = String(text ?? '');
+  const safeCues = clues ?? readCues(raw);
+  if (safeCues.target === 'task' || safeCues.target === 'third_party' || safeCues.target === 'self') {
+    return false;
+  }
+  if (AI_HOSTILITY.test(raw)) return true;
+  if (safeCues.target === 'ai' && AGGRESSION.test(raw)) return true;
+  return false;
 }
 
 export function isApology(text) {
   return APOLOGY.test(String(text ?? ''));
+}
+
+export function hasAccountMarkers(text) {
+  const raw = String(text ?? '');
+  return ACCOUNT_MARKERS.some((w) => raw.includes(w));
 }
 
 export function accountQuality(text) {
@@ -147,16 +233,22 @@ export function accountQuality(text) {
   return round(clamp(0.15 + 0.18 * markers + (firstPerson ? 0.1 : 0) + lengthBonus, 0, 1), 3);
 }
 
-export function salienceOf({ v, a, type, cfg }) {
+export function salienceOf({ v, a, type, cfg, boundaryViolation = 0 }) {
   const boost = type === 'conflict' ? cfg.writePolicy.conflictBoost : 0;
   const disclosureBoost = type === 'disclosure' ? 0.1 : 0;
-  return round(clamp(0.15 + 0.5 * Math.abs(v) + 0.3 * a + boost + disclosureBoost, 0, 1), 4);
+  const boundaryBoost = boundaryViolation >= 0.5 ? 0.15 : 0;
+  return round(clamp(0.15 + 0.5 * Math.abs(v) + 0.3 * a + boost + disclosureBoost + boundaryBoost, 0, 1), 4);
 }
 
-export function observationsOf({ v, a, type }) {
+export function observationsOf({ v, a, type, boundaryViolation = 0 }) {
   const obs = {};
-  // warmth 只由正向亲近事件提供：冲突只能说明情绪稳定性，不能直接推断“温度”。
-  if (v >= 0.15) obs.warmth = round(clamp((v + 1) / 2), 4);
+  // warmth 只由正向亲近事件提供：冲突或边界侵犯绝不能推断为“温度”。
+  if (v >= 0.15 && boundaryViolation < 0.5 && type !== 'conflict') {
+    obs.warmth = round(clamp((v + 1) / 2), 4);
+  }
+  if (boundaryViolation >= 0.5) {
+    obs.boundary = round(clamp(1 - boundaryViolation, 0, 1), 4);
+  }
   if (type === 'conflict' || v <= -0.2) {
     obs.emotional_stability = round(clamp(1 - a), 4);
   }
@@ -196,9 +288,10 @@ export function buildEvent({
 } = {}) {
   if (substantive === false || !isSubstantive(text)) return null;
   const safeCues = cues ?? readCues(text);
-  const safeType = type ?? detectType(text);
+  const safeType = type ?? detectType(text, safeCues);
   if (!affect) throw new Error('buildEvent 需要由评价层推导出的 affect');
-  const salience = salienceOf({ ...affect, type: safeType, cfg });
+  const boundaryViolation = safeCues.boundaryViolation ?? 0;
+  const salience = salienceOf({ ...affect, type: safeType, cfg, boundaryViolation });
 
   return {
     userId,
@@ -217,10 +310,14 @@ export function buildEvent({
       ?? (safeType === 'conflict'
         ? '本次判断基于文本线索，可能把玩笑、反讽或短暂情绪误判为冲突。'
         : null),
-    obs: obs ?? observationsOf({ ...affect, type: safeType }),
+    obs: obs ?? observationsOf({ ...affect, type: safeType, boundaryViolation }),
     counterDims: counterDims ?? [],
     cues: {
       polarity: safeCues.polarity,
+      surfacePolarity: safeCues.surfacePolarity ?? safeCues.polarity,
+      intentPolarity: safeCues.intentPolarity ?? safeCues.polarity,
+      boundaryViolation,
+      target: safeCues.target ?? 'general',
       intensity: safeCues.intensity,
       certainty: safeCues.certainty,
       norm: safeCues.norm,

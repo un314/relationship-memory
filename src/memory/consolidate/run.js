@@ -36,6 +36,7 @@ export const DEFAULT_CONSOLIDATION = {
   maxEventsPerEpisode: 20,
   replayStrengthGain: 0.25,
   decayPerRun: 0.94,
+  shyFactor: 0.9,
   minStrength: 0.2,
 };
 
@@ -309,18 +310,44 @@ export function runConsolidation({
   }
 
   const current = new Map(store.getEngramStrengths(userId).map((row) => [row.eventId, row.strength]));
+  const shyFactor = clamp(c.shyFactor ?? 0.9, 0.5, 1);
+  const isShyExempt = (event) => (
+    event.type === 'disclosure'
+    || (event.salience ?? 0) >= 0.7
+    || (event.type === 'conflict' && !event.repaired)
+  );
   const strengthUpdates = [];
   for (const event of batch) {
     const before = current.get(event.id) ?? 1;
-    const after = replaySet.has(event.id)
-      ? Math.min(2, before + c.replayStrengthGain)
-      : Math.max(c.minStrength, before * c.decayPerRun);
-    store.saveEngramStrength(userId, event.id, round(after, 4), replaySet.has(event.id) ? now : null);
+    const exempt = isShyExempt(event);
+    const isRoutineLowSalience = !exempt && event.type === 'casual' && (event.salience ?? 0) < 0.45;
+    let after;
+    let replayed = replaySet.has(event.id);
+    let shyDownscaled = false;
+
+    if (replayed && !isRoutineLowSalience) {
+      // 重要/非日常琐事被重放：强化记忆痕迹
+      after = Math.min(2, before + c.replayStrengthGain);
+    } else if (isRoutineLowSalience) {
+      // 睡眠期 SHY 突触稳态下调：轻度压低低显著度日常噪音，防止长期过拟合
+      after = Math.max(c.minStrength, before * shyFactor);
+      replayed = false;
+      shyDownscaled = true;
+    } else if (exempt) {
+      // 严格豁免：自我披露、高显著度（>=0.7）、未结冲突绝不被睡眠下调
+      after = before;
+    } else {
+      after = Math.max(c.minStrength, before * c.decayPerRun);
+    }
+
+    store.saveEngramStrength(userId, event.id, round(after, 4), replayed ? now : null);
     strengthUpdates.push({
       eventId: event.id,
       before: round(before, 3),
       after: round(after, 3),
-      replayed: replaySet.has(event.id),
+      replayed,
+      exempt,
+      shyDownscaled,
     });
   }
 

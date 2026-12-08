@@ -27,7 +27,13 @@ export const MCP_TOOLS = Object.freeze([
         agentId: { type: 'string', description: 'Employee agent ID', default: 'hakimi' },
         userId: { type: 'string', description: 'User ID', default: 'boss' },
         project: { type: 'string', description: 'Project namespace', default: 'global' },
-        tokenBudget: { type: 'number', description: 'Max token budget for boot card', default: 600 },
+        tier: {
+          type: 'string',
+          enum: ['auto', 'compact', 'standard', 'deep'],
+          default: 'auto',
+          description: 'Elastic boot tier: auto, compact (600), standard (1200), deep (2000)',
+        },
+        tokenBudget: { type: 'number', description: 'Explicit max token budget override for boot card' },
       },
       additionalProperties: false,
     },
@@ -93,6 +99,20 @@ export const MCP_TOOLS = Object.freeze([
         importance: { type: 'number', description: 'Importance 0..1 (default 0.5)' },
         supersedesId: { type: 'integer', description: 'Existing work memory ID superseded by this record' },
         userText: { type: 'string', description: 'User utterance for interaction turn (required for interaction/both)' },
+        assistantText: { type: 'string', description: 'Optional assistant reply text for bidirectional interaction logging' },
+        perceived: {
+          type: 'object',
+          description: 'Optional structured perception context supplied by the chatting brain (no second LLM API key needed)',
+          properties: {
+            target: { type: 'string', description: 'Target of utterance/emotion (e.g. task, agent, self, other)' },
+            surfacePolarity: { type: 'number', description: 'Surface polarity (-1..1)' },
+            intentPolarity: { type: 'number', description: 'Underlying intent polarity (-1..1)' },
+            boundaryViolation: { type: 'boolean', description: 'Whether utterance violates boundaries' },
+            eventType: { type: 'string', description: 'Optional event type classification' },
+            summary: { type: 'string', description: 'Optional concise event summary' },
+          },
+          additionalProperties: true,
+        },
       },
       additionalProperties: false,
     },
@@ -193,6 +213,9 @@ export function createMcpHandler({ store, cfg }) {
   if (!store) throw new Error('createMcpHandler requires a Store');
   if (!cfg) throw new Error('createMcpHandler requires a config');
 
+  const defaultAgentId = cleanStr(cfg?.defaults?.agentId, 'hakimi');
+  const defaultUserId = cleanStr(cfg?.defaults?.userId, 'boss');
+  const VALID_TIERS = new Set(['auto', 'compact', 'standard', 'deep']);
   const engines = new Map();
 
   function getEngine(agentId, userId) {
@@ -206,12 +229,20 @@ export function createMcpHandler({ store, cfg }) {
   }
 
   function handleEmployeeBoot(args) {
-    const agentId = cleanStr(args.agentId, 'hakimi');
-    const userId = cleanStr(args.userId, 'boss');
+    const agentId = cleanStr(args.agentId, defaultAgentId);
+    const userId = cleanStr(args.userId, defaultUserId);
     const project = cleanStr(args.project, 'global');
-    const tokenBudget = args.tokenBudget === undefined ? 600 : Number(args.tokenBudget);
-    if (!Number.isFinite(tokenBudget) || tokenBudget <= 0) {
-      return toolError('Invalid tokenBudget: must be a positive number');
+    const tier = cleanStr(args.tier, 'auto');
+    if (!VALID_TIERS.has(tier)) {
+      return toolError(`Invalid tier "${tier}". Expected one of: auto, compact, standard, deep`);
+    }
+
+    let tokenBudget;
+    if (args.tokenBudget !== undefined) {
+      tokenBudget = Number(args.tokenBudget);
+      if (!Number.isFinite(tokenBudget) || tokenBudget <= 0) {
+        return toolError('Invalid tokenBudget: must be a positive number');
+      }
     }
 
     const packet = buildBootPacket({
@@ -221,6 +252,7 @@ export function createMcpHandler({ store, cfg }) {
       userId,
       project,
       tokenBudget,
+      tier,
     });
 
     let text = packet.text;
@@ -296,8 +328,8 @@ export function createMcpHandler({ store, cfg }) {
       return toolError(`Invalid mode "${mode}". Expected one of: work, interaction, both`);
     }
 
-    const agentId = cleanStr(args.agentId, 'hakimi');
-    const userId = cleanStr(args.userId, 'boss');
+    const agentId = cleanStr(args.agentId, defaultAgentId);
+    const userId = cleanStr(args.userId, defaultUserId);
     const project = cleanStr(args.project, 'global');
 
     const wantsWork = mode === 'work' || mode === 'both';
@@ -310,6 +342,13 @@ export function createMcpHandler({ store, cfg }) {
     }
     if (wantsInteraction && !cleanStr(args.userText)) {
       return toolError('Missing required argument: userText (required for interaction/both)');
+    }
+    if (
+      args.perceived !== undefined
+      && args.perceived !== null
+      && (typeof args.perceived !== 'object' || Array.isArray(args.perceived))
+    ) {
+      return toolError('Invalid perceived: must be an object');
     }
 
     const parts = [];
@@ -332,14 +371,37 @@ export function createMcpHandler({ store, cfg }) {
 
     if (wantsInteraction) {
       const engine = getEngine(agentId, userId);
-      const trace = engine.turn(cleanStr(args.userText));
+      const assistantText = cleanStr(args.assistantText);
+      const perceived = args.perceived ?? undefined;
+      const turnOptions = {};
+      if (assistantText) turnOptions.assistantText = assistantText;
+      if (perceived) turnOptions.perceived = perceived;
+
+      const trace = engine.turn(cleanStr(args.userText), turnOptions);
+      if (assistantText) {
+        const recentTurns = store.listTurns(engine.userId, 2);
+        const alreadyRecorded = recentTurns.some(
+          (t) => t.role === 'assistant' && t.text === assistantText,
+        );
+        if (!alreadyRecorded) {
+          store.addTurn({
+            userId: engine.userId,
+            sessionId: engine.sessionId,
+            ts: new Date(),
+            role: 'assistant',
+            text: assistantText,
+          });
+        }
+      }
+
       const rel = trace.relation;
       const asm = trace.asm;
       parts.push(
         `Interaction turn #${trace.turn} (${agentId}/${userId}): `
         + `event=${trace.event ? trace.event.type : 'none'} | `
         + `VAD=(${round(asm.v, 2)}, ${round(asm.a, 2)}, ${round(asm.d, 2)}) | `
-        + `stock=${round(rel.stock, 2)} | repair=${trace.repair.after}`,
+        + `stock=${round(rel.stock, 2)} | repair=${trace.repair.after}`
+        + (assistantText ? ' | assistant=recorded' : ''),
       );
     }
 
@@ -347,8 +409,8 @@ export function createMcpHandler({ store, cfg }) {
   }
 
   function handleMemoryRecall(args) {
-    const agentId = cleanStr(args.agentId, 'hakimi');
-    const userId = cleanStr(args.userId, 'boss');
+    const agentId = cleanStr(args.agentId, defaultAgentId);
+    const userId = cleanStr(args.userId, defaultUserId);
     const project = cleanStr(args.project) || null;
     const kind = cleanStr(args.kind) || null;
     const query = args.query === undefined || args.query === null ? '' : String(args.query);
@@ -381,8 +443,8 @@ export function createMcpHandler({ store, cfg }) {
   }
 
   function handleHandoffSave(args) {
-    const agentId = cleanStr(args.agentId, 'hakimi');
-    const userId = cleanStr(args.userId, 'boss');
+    const agentId = cleanStr(args.agentId, defaultAgentId);
+    const userId = cleanStr(args.userId, defaultUserId);
     const project = cleanStr(args.project, 'global');
     const goal = cleanStr(args.goal);
     const nextStep = cleanStr(args.nextStep);
@@ -410,8 +472,8 @@ export function createMcpHandler({ store, cfg }) {
   }
 
   function handleSleepConsolidate(args) {
-    const agentId = cleanStr(args.agentId, 'hakimi');
-    const userId = cleanStr(args.userId, 'boss');
+    const agentId = cleanStr(args.agentId, defaultAgentId);
+    const userId = cleanStr(args.userId, defaultUserId);
     const force = args.force === undefined ? true : Boolean(args.force);
 
     const engine = getEngine(agentId, userId);

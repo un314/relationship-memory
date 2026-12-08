@@ -342,3 +342,40 @@ test('GET /api/boot?agent=hakimi 组装员工启动卡与预算信息', async ()
     assert.match(packet.text, /核心模块导航/);
   });
 });
+
+test('GET /api/boot?tier=standard 与 /api/overview、/api/agents 返回 traits', async () => {
+  await withServer(async (base, { store }) => {
+    await postJson(base, '/api/agents', {
+      agentId: 'hakimi',
+      name: '哈基米',
+      role: '主伙伴',
+    });
+    store.saveAgentTrait({
+      agentId: 'hakimi',
+      trait: '简洁直接',
+      value: 0.78,
+      confidence: 0.68,
+      weight: 0.7,
+    });
+
+    const bootStd = await fetch(`${base}/api/boot?agent=hakimi&user=boss&tier=standard`);
+    assert.equal(bootStd.status, 200);
+    const stdPacket = await bootStd.json();
+    assert.equal(stdPacket.resolvedTier, 'standard');
+    assert.equal(stdPacket.budget, 1200);
+    assert.match(stdPacket.text, /简洁直接/);
+
+    const badTier = await fetch(`${base}/api/boot?agent=hakimi&user=boss&tier=invalid`);
+    assert.equal(badTier.status, 400);
+
+    const overview = await (await fetch(`${base}/api/overview?agent=hakimi&user=boss`)).json();
+    assert.ok(Array.isArray(overview.traits));
+    assert.equal(overview.traits.length, 1);
+    assert.equal(overview.traits[0].trait, '简洁直接');
+
+    const agentsRes = await (await fetch(`${base}/api/agents`)).json();
+    assert.equal(agentsRes.agents.length, 1);
+    assert.ok(Array.isArray(agentsRes.agents[0].traits));
+    assert.equal(agentsRes.agents[0].traits[0].trait, '简洁直接');
+  });
+});

@@ -1,4 +1,4 @@
-import { clamp, round } from '../core/util.js';
+import { clamp, daysBetween, round } from '../core/util.js';
 
 function initBaseline(cfg) {
   const { populationBaseline, populationSigma } = cfg.asm;
@@ -11,14 +11,33 @@ function initBaseline(cfg) {
   return { v: one('v'), a: one('a'), d: one('d') };
 }
 
-function observe(stat, x) {
-  stat.n += 1;
-  const delta = x - stat.mean;
-  stat.mean += delta / stat.n;
-  stat.m2 += delta * (x - stat.mean);
-  if (stat.n > 1) {
-    stat.sigma = Math.sqrt(stat.m2 / (stat.n - 1));
+function observe(stat, x, { coldStartTurns = 8, minAlpha = 0.02, popSigma = 0.2 } = {}) {
+  if (stat.n < coldStartTurns) {
+    // 冷启动阶段使用标准 Welford 在线均值与方差
+    stat.n += 1;
+    const delta = x - stat.mean;
+    stat.mean += delta / stat.n;
+    stat.m2 += delta * (x - stat.mean);
+    if (stat.n > 1) {
+      stat.sigma = Math.sqrt(stat.m2 / (stat.n - 1));
+    }
+    return stat;
   }
+
+  // 冷启动后：Winsorize 极端离群值（截断在 ±2.5σ），并用保底学习率缓慢滑动，避免千轮后冻结
+  const effectiveSigma = Math.max(stat.sigma ?? 0, Math.min(0.15, popSigma * 0.5), 0.12);
+  const maxDev = 2.5 * effectiveSigma;
+  const winsorized = clamp(x, stat.mean - maxDev, stat.mean + maxDev);
+
+  stat.n += 1;
+  const lr = Math.max(minAlpha, Math.min(0.05, 1 / stat.n));
+  const prevMean = stat.mean;
+  const delta = winsorized - prevMean;
+  stat.mean = prevMean + lr * delta;
+  const prevVar = (stat.sigma ?? effectiveSigma) ** 2;
+  const nextVar = (1 - lr) * prevVar + lr * delta * (winsorized - stat.mean);
+  stat.sigma = Math.sqrt(Math.max(0, nextVar));
+  stat.m2 = nextVar * Math.max(1, stat.n - 1);
   return stat;
 }
 
@@ -68,19 +87,25 @@ export function topEmotions(membership, limit = 2) {
  */
 export function updateAsm(prev, vad, now, cfg, userId) {
   const baseline = prev?.baseline ?? initBaseline(cfg);
+  const coldStartTurns = cfg.asm.coldStartTurns ?? 8;
+  const minAlpha = cfg.asm.baselineMinAlpha ?? 0.02;
 
   // 原始观测进入个体基线（每用户独立，禁止跨用户复用）
-  observe(baseline.v, vad.v);
-  observe(baseline.a, vad.a);
-  observe(baseline.d, vad.d);
+  observe(baseline.v, vad.v, { coldStartTurns, minAlpha, popSigma: cfg.asm.populationSigma.v });
+  observe(baseline.a, vad.a, { coldStartTurns, minAlpha, popSigma: cfg.asm.populationSigma.a });
+  observe(baseline.d, vad.d, { coldStartTurns, minAlpha, popSigma: cfg.asm.populationSigma.d });
 
   const active = activeBaseline(baseline, cfg);
   const alpha = cfg.asm.alpha;
+  const halfLifeHours = cfg.asm?.coolingHalfLifeHours ?? 12;
+  const dtHours = prev?.updatedAt ? Math.max(0, daysBetween(prev.updatedAt, now) * 24) : 0;
+  const coolFactor = dtHours > 0 && halfLifeHours > 0 ? Math.pow(0.5, dtHours / halfLifeHours) : 1;
 
   const smooth = (key) => {
     const x = vad[key];
     if (!prev) return x;
-    return alpha * x + (1 - alpha) * prev[key];
+    const cooledPrev = active[key].mean + (prev[key] - active[key].mean) * coolFactor;
+    return alpha * x + (1 - alpha) * cooledPrev;
   };
 
   const v = clamp(smooth('v'), -1, 1);

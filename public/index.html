@@ -578,6 +578,7 @@ const state = {
   agent: params.get('agent') || 'default',
   agents: [],
   boot: null,
+  bootTier: 'auto',
   handoffLatest: null,
   handoffHistory: [],
   workMemories: [],
@@ -687,6 +688,16 @@ function syncUrl() {
   history.replaceState(null, '', `?${sp.toString()}`);
 }
 
+async function loadBoot() {
+  try {
+    const boot = await api('/api/boot' + scopeQuery({ tier: state.bootTier }));
+    state.boot = boot;
+    renderSoulBoot();
+  } catch (error) {
+    toast(error.message, true);
+  }
+}
+
 async function loadWorkMemories() {
   try {
     const extra = {};
@@ -713,7 +724,7 @@ async function loadAll({ silent = false } = {}) {
       api('/api/events' + q),
       api('/api/audits' + q),
       api('/api/turns' + scopeQuery({ limit: 24 })),
-      api('/api/boot' + q),
+      api('/api/boot' + scopeQuery({ tier: state.bootTier })),
       api('/api/handoffs' + q),
       api('/api/work-memories' + scopeQuery(wmExtra)),
     ]);
@@ -779,14 +790,35 @@ function renderRoster() {
   }
 }
 
+const BOOT_TIER_OPTIONS = [
+  ['auto', '自动 auto'],
+  ['compact', '轻量 600'],
+  ['standard', '干活 1200'],
+  ['deep', '深聊 2000'],
+];
+
 function renderSoulBoot() {
   const boot = state.boot;
   const agent = boot?.agent || state.agents.find((a) => a.agentId === state.agent) || null;
-  const head = `<div class="card-head"><h2>员工灵魂卡 & 启动卡<span>Soul Card · Live Boot Packet</span></h2><span class="hint">作用域 ${esc(state.agent)} / ${esc(state.user)}</span></div>`;
+  const tierPills = BOOT_TIER_OPTIONS.map(([key, label]) => `
+    <button type="button" class="filter ${state.bootTier === key ? 'on' : ''}" data-boot-tier="${key}">${esc(label)}</button>
+  `).join('');
+  const head = `
+    <div class="card-head">
+      <h2>员工灵魂卡 & 启动卡<span>Soul Card · Live Boot Packet</span></h2>
+      <div class="chips" id="bootTierSelector">${tierPills}</div>
+    </div>`;
 
+  const learnedTraits = state.overview?.traits || agent?.traits || [];
   let soulHtml = '';
   if (agent) {
-    const traits = (agent.styleTraits || []).map((t) => `<span class="pill accent">${esc(t)}</span>`).join('');
+    const styleTraits = agent.styleTraits || [];
+    const traitsHtml = styleTraits.length
+      ? `<div class="soul-group"><div class="soul-group-label">风格特征</div><div class="soul-pills">${styleTraits.map((t) => `<span class="pill accent">${esc(t)}</span>`).join('')}</div></div>`
+      : `<div class="soul-group"><span class="pill" style="color:var(--muted)">白纸底色 · 随真实相处自然演化</span></div>`;
+    const learnedHtml = learnedTraits.length
+      ? `<div class="soul-group"><div class="soul-group-label">自然演化特质</div><div class="soul-pills">${learnedTraits.map((t) => `<span class="pill accent" title="权重 ${fmt(t.weight)} · 置信度 ${fmt(t.confidence)}">${esc(t.trait)} ${fmt(t.value)}</span>`).join('')}</div></div>`
+      : '';
     const memes = (agent.sharedMemes || []).map((m) => `<span class="pill purple">${esc(m)}</span>`).join('');
     soulHtml = `
       <div class="soul-head">
@@ -795,8 +827,9 @@ function renderSoulBoot() {
         </div>
         <span class="soul-role">${esc(agent.role || 'assistant')}</span>
       </div>
-      ${agent.personaSummary ? `<p class="soul-summary">${esc(agent.personaSummary)}</p>` : '<p class="soul-summary" style="color:var(--dim)">暂无人设简介</p>'}
-      ${traits ? `<div class="soul-group"><div class="soul-group-label">风格特征</div><div class="soul-pills">${traits}</div></div>` : ''}
+      ${agent.personaSummary ? `<p class="soul-summary">${esc(agent.personaSummary)}</p>` : ''}
+      ${traitsHtml}
+      ${learnedHtml}
       ${memes ? `<div class="soul-group"><div class="soul-group-label">共同梗</div><div class="soul-pills">${memes}</div></div>` : ''}
     `;
   } else {
@@ -806,10 +839,11 @@ function renderSoulBoot() {
   let bootHtml = '';
   if (boot) {
     const ratio = boot.budget ? Math.min(100, (boot.tokens / boot.budget) * 100) : 0;
+    const tierBadge = boot.resolvedTier ? ` · ${esc(boot.resolvedTier)}` : '';
     bootHtml = `
       <div class="boot-box inj">
         <div class="line">
-          <span>启动卡预算</span>
+          <span>启动卡预算${tierBadge}</span>
           <span class="track"><i style="width:${ratio}%"></i></span>
           <span>${boot.tokens} / ${boot.budget} tokens</span>
         </div>
@@ -819,6 +853,14 @@ function renderSoulBoot() {
   }
 
   $('#soulBootCard').innerHTML = head + soulHtml + bootHtml;
+  $('#soulBootCard').querySelectorAll('[data-boot-tier]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const nextTier = btn.dataset.bootTier;
+      if (nextTier === state.bootTier) return;
+      state.bootTier = nextTier;
+      loadBoot();
+    });
+  });
 }
 
 function renderHandoff() {

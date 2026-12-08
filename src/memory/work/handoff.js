@@ -138,7 +138,43 @@ export function listHandoffs(store, {
   return rows.map(rowToHandoff);
 }
 
-function buildRelationSummary(store, scopeUserId) {
+export const BOOT_TIERS = Object.freeze({
+  compact: 600,
+  standard: 1200,
+  deep: 2000,
+});
+
+const HOUR_MS = 3_600_000;
+
+function formatElapsedTime(lastTs, now) {
+  if (!lastTs) return '';
+  const lastMs = new Date(lastTs).getTime();
+  const nowMs = new Date(now).getTime();
+  if (!Number.isFinite(lastMs) || !Number.isFinite(nowMs)) return '';
+  const elapsedMs = nowMs - lastMs;
+  if (elapsedMs < HOUR_MS) return '';
+  const hours = elapsedMs / HOUR_MS;
+  if (hours >= 24) {
+    return `距上次互动 ${Math.floor(hours / 24)} 天`;
+  }
+  return `距上次互动 ${Math.floor(hours)} 小时`;
+}
+
+function latestTimestamp(...values) {
+  let best = null;
+  let bestMs = -Infinity;
+  for (const val of values) {
+    if (!val) continue;
+    const ms = new Date(val).getTime();
+    if (Number.isFinite(ms) && ms > bestMs) {
+      bestMs = ms;
+      best = val;
+    }
+  }
+  return best;
+}
+
+function buildRelationSummary(store, scopeUserId, now = new Date()) {
   const asm = store.getAsm(scopeUserId);
   const relation = store.getRelation(scopeUserId);
   const repair = store.getRepair(scopeUserId);
@@ -159,6 +195,11 @@ function buildRelationSummary(store, scopeUserId) {
   if (repair && repair.state !== 'normal') {
     parts.push(`修复态=${repair.state}(尝试=${repair.attempts})`);
   }
+  const lastInteractionTs = latestTimestamp(relation?.updatedAt, asm?.updatedAt);
+  const elapsedLabel = formatElapsedTime(lastInteractionTs, now);
+  if (elapsedLabel) {
+    parts.push(elapsedLabel);
+  }
 
   return {
     scopeUserId,
@@ -169,16 +210,25 @@ function buildRelationSummary(store, scopeUserId) {
   };
 }
 
-function formatPersonaBlock(agent, agentId, project) {
+function formatPersonaBlock(agent, agentId, project, agentTraits = []) {
+  const lines = [];
   if (!agent) {
-    return `【启动卡】员工=${agentId}｜项目=${project}`;
+    lines.push(`【启动卡】员工=${agentId}｜项目=${project}`);
+  } else {
+    lines.push(`【员工身份】${agent.name}（${agent.agentId}｜${agent.role}）｜项目=${project}`);
+    if (agent.personaSummary) lines.push(`定位：${agent.personaSummary}`);
+    if (agent.styleTraits.length) lines.push(`风格：${agent.styleTraits.slice(0, 6).join('、')}`);
+    if (agent.boundaries.length) lines.push(`边界：${agent.boundaries.slice(0, 4).join('；')}`);
+    if (agent.sharedMemes.length) {
+      lines.push(`共同梗：${agent.sharedMemes.slice(-4).join('、')}`);
+    }
   }
-  const lines = [`【员工身份】${agent.name}（${agent.agentId}｜${agent.role}）｜项目=${project}`];
-  if (agent.personaSummary) lines.push(`定位：${agent.personaSummary}`);
-  if (agent.styleTraits.length) lines.push(`风格：${agent.styleTraits.slice(0, 6).join('、')}`);
-  if (agent.boundaries.length) lines.push(`边界：${agent.boundaries.slice(0, 4).join('；')}`);
-  if (agent.sharedMemes.length) {
-    lines.push(`共同梗：${agent.sharedMemes.slice(-4).join('、')}`);
+  if (agentTraits.length) {
+    const traitText = agentTraits
+      .slice(0, 6)
+      .map((t) => `${t.trait}(${round(t.value, 2)})`)
+      .join('、');
+    lines.push(`演化特质：${traitText}`);
   }
   return lines.join('\n');
 }
@@ -215,30 +265,61 @@ function formatWorkMemoriesBlock(memories, maxItems) {
   return lines.join('\n');
 }
 
+function resolveBootTier(tier, handoff) {
+  if (tier === 'compact' || tier === 'standard' || tier === 'deep') {
+    return tier;
+  }
+  if (
+    handoff
+    && (
+      handoff.touchedFiles.length > 3
+      || handoff.decisions.length > 2
+      || handoff.openIssues.length > 1
+    )
+  ) {
+    return 'standard';
+  }
+  return 'compact';
+}
+
 export function buildBootPacket({
   store,
   cfg = null,
   agentId = 'default',
   userId = 'default',
   project = 'global',
-  tokenBudget = 600,
+  tokenBudget = undefined,
+  tier = 'auto',
+  now = new Date(),
 }) {
   if (!store?.db) throw new Error('buildBootPacket requires a Store');
-  const budget = Math.max(1, Math.floor(Number(tokenBudget ?? 600)));
   const charsPerToken = cfg?.context?.charsPerToken ?? 1.6;
   const scopeUserId = resolveScopeUserId(userId, agentId);
 
   const agent = store.getAgent(agentId);
-  const relationSummary = buildRelationSummary(store, scopeUserId);
+  const agentTraits = typeof store.listAgentTraits === 'function'
+    ? store.listAgentTraits(agentId).filter((t) => Number(t.confidence) >= 0.5)
+    : [];
+  const relationSummary = buildRelationSummary(store, scopeUserId, now);
   const handoff = getLatestHandoff(store, { agentId, userId, project });
+
+  const resolvedTier = resolveBootTier(tier, handoff);
+  const explicitBudget = tokenBudget !== undefined && tokenBudget !== null
+    ? Number(tokenBudget)
+    : NaN;
+  const budget = Number.isFinite(explicitBudget) && explicitBudget > 0
+    ? Math.max(1, Math.floor(explicitBudget))
+    : BOOT_TIERS[resolvedTier];
+
+  const memoryLimit = budget >= 1800 ? 16 : budget >= 1000 ? 12 : 8;
   const workMemories = listWorkMemories(store, {
     agentId,
     userId,
     project,
-    limit: 8,
+    limit: memoryLimit,
   });
 
-  const personaBlock = formatPersonaBlock(agent, agentId, project);
+  const personaBlock = formatPersonaBlock(agent, agentId, project, agentTraits);
   const relationBlock = relationSummary?.text ? `【关系与情感】${relationSummary.text}` : '';
   const handoffBlock = formatHandoffBlock(handoff);
 
@@ -266,6 +347,7 @@ export function buildBootPacket({
     text,
     tokens,
     budget,
+    resolvedTier,
     agent,
     handoff,
     workMemories,

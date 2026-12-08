@@ -1,6 +1,6 @@
 import { clamp, round } from '../core/util.js';
 import {
-  readCues, detectType, observationsOf, isSubstantive, summarize,
+  readCues, detectType, observationsOf, isSubstantive, summarize, TARGET_TYPES,
 } from '../perception/extract.js';
 
 /**
@@ -22,7 +22,12 @@ export const OBSERVATION_DIMENSIONS = ['warmth', 'emotional_stability', 'boundar
 export function appraise({ cues, type = 'casual', relation = null, cfg } = {}) {
   const weights = cfg?.appraisal ?? {};
   const stock = relation?.stock ?? 0.5;
-  const polarity = cues?.polarity ?? 0;
+  const surfacePolarity = cues?.surfacePolarity ?? cues?.polarity ?? 0;
+  const intentPolarity = cues?.intentPolarity ?? cues?.polarity ?? 0;
+  const boundaryViolation = clamp(cues?.boundaryViolation ?? 0, 0, 1);
+  const target = TARGET_TYPES.includes(cues?.target) ? cues.target : 'general';
+  // 当表面与真实意图冲突（如“为了你好”包装的贬低）时，以真实意图为准
+  const polarity = boundaryViolation >= 0.5 ? Math.min(intentPolarity, -0.5 * boundaryViolation) : (cues?.polarity ?? intentPolarity);
   const intensity = cues?.intensity ?? 0.15;
   const certainty = cues?.certainty ?? 0.55;
   const goal = cues?.goal ?? 0;
@@ -33,17 +38,22 @@ export function appraise({ cues, type = 'casual', relation = null, cfg } = {}) {
       + (weights.relevancePolarity ?? 0.45) * Math.abs(polarity)
       + (weights.relevanceIntensity ?? 0.25) * intensity
       + (weights.relevanceGoal ?? 0.3) * goal
-      + (type === 'conflict' ? (weights.conflictRelevanceBoost ?? 0.15) : 0),
+      + (type === 'conflict' ? (weights.conflictRelevanceBoost ?? 0.15) : 0)
+      + (boundaryViolation >= 0.5 ? 0.15 * boundaryViolation : 0),
     0,
     1,
   );
 
   let congruence = polarity;
   if (type === 'conflict') congruence = Math.min(congruence, -0.35);
+  if (boundaryViolation >= 0.5) congruence = Math.min(congruence, -0.5 * boundaryViolation);
   if (type === 'repair') congruence = Math.max(congruence, 0.25);
 
-  // 规范冲击只在负面方向上产生“被冒犯”的重量；正向事件只带来轻微增益。
-  const normImpact = norm * (polarity >= 0 ? 0.2 : -1);
+  // 规范冲击只在负面方向上产生“被冒犯”的重量；边界侵犯直接触发强规范冲击。
+  let normImpact = norm * (polarity >= 0 ? 0.2 : -1);
+  if (boundaryViolation >= 0.5) {
+    normImpact = Math.min(normImpact, -boundaryViolation);
+  }
 
   // 应对潜力：情绪越不极端、越确定、关系存量越稳，越觉得“有办法”。
   const coping = clamp(
@@ -51,7 +61,8 @@ export function appraise({ cues, type = 'casual', relation = null, cfg } = {}) {
       + (weights.copingNeutrality ?? 0.45) * (1 - Math.abs(polarity))
       + (weights.copingCertainty ?? 0.2) * certainty
       + (weights.copingStock ?? 0.2) * stock
-      - (type === 'conflict' ? (weights.conflictCopingPenalty ?? 0.25) : 0),
+      - (type === 'conflict' ? (weights.conflictCopingPenalty ?? 0.25) : 0)
+      - (boundaryViolation >= 0.5 ? 0.15 * boundaryViolation : 0),
     0,
     1,
   );
@@ -60,6 +71,10 @@ export function appraise({ cues, type = 'casual', relation = null, cfg } = {}) {
     relevance: round(relevance, 4),
     congruence: round(congruence, 4),
     agency: cues?.agency?.lead ?? 'unknown',
+    target,
+    surfacePolarity: round(surfacePolarity, 4),
+    intentPolarity: round(intentPolarity, 4),
+    boundaryViolation: round(boundaryViolation, 4),
     certainty: round(certainty, 4),
     coping: round(coping, 4),
     normImpact: round(normImpact, 4),
@@ -125,7 +140,7 @@ export function deriveAffect(appraisal, { cues, confidence = null, cfg } = {}) {
 /** 规则路径的完整评价：感知线索 → 评价 → 情感量。 */
 export function readAndAppraise(text, { type, relation, cfg } = {}) {
   const cues = readCues(text);
-  const safeType = type ?? detectType(text);
+  const safeType = type ?? detectType(text, cues);
   const appraisal = appraise({ cues, type: safeType, relation, cfg });
   const affect = deriveAffect(appraisal, { cues, cfg });
   return { type: safeType, cues, appraisal, affect };
@@ -194,8 +209,17 @@ function normalizeCues(rawCues, fallback) {
     : base.agency.lead;
   const agency = { self: 0, other: 0, circumstance: 0, lead: agencyLead };
   if (agencyLead !== 'unknown') agency[agencyLead] = 1;
+  const target = TARGET_TYPES.includes(rawCues.target) ? rawCues.target : (base.target ?? 'general');
+  const polarity = finite(rawCues.polarity, base.polarity, -1, 1);
+  const surfacePolarity = finite(rawCues.surfacePolarity, rawCues.polarity != null ? polarity : (base.surfacePolarity ?? base.polarity), -1, 1);
+  const intentPolarity = finite(rawCues.intentPolarity, rawCues.polarity != null ? polarity : (base.intentPolarity ?? base.polarity), -1, 1);
+  const boundaryViolation = finite(rawCues.boundaryViolation, base.boundaryViolation ?? 0, 0, 1);
   return {
-    polarity: finite(rawCues.polarity, base.polarity, -1, 1),
+    polarity,
+    surfacePolarity,
+    intentPolarity,
+    boundaryViolation,
+    target,
     intensity: finite(rawCues.intensity, base.intensity, 0, 1),
     certainty: finite(rawCues.certainty, base.certainty, 0, 1),
     norm: finite(rawCues.norm, base.norm, 0, 1),
@@ -210,14 +234,14 @@ function normalizeCues(rawCues, fallback) {
  * 把模型输出规范化为引擎可消费的感知对象。
  * 模型只提供线索；评价与 VAD 由确定性代码推导，模型无法直接改写情感数值。
  */
-export function normalizePerception(raw, { text, cfg, relation = null } = {}) {
+export function normalizePerception(raw, { text, cfg, relation = null, source = 'llm' } = {}) {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
     throw new Error('感知结果不是 JSON 对象');
   }
 
   const fallbackCues = readCues(text);
-  const type = EVENT_TYPES.includes(raw.type) ? raw.type : detectType(text);
   const cues = normalizeCues(raw.cues, fallbackCues);
+  const type = EVENT_TYPES.includes(raw.type) ? raw.type : detectType(text, cues);
   const appraisal = appraise({ cues, type, relation, cfg });
   const affect = deriveAffect(appraisal, { cues, confidence: raw.confidence, cfg });
 
@@ -237,10 +261,13 @@ export function normalizePerception(raw, { text, cfg, relation = null } = {}) {
   // 模型没给出任何观测时，用规则观测兜底，避免这条事件对画像完全失效。
   const obs = Object.keys(observations).length
     ? observations
-    : observationsOf({ ...affect, type });
+    : observationsOf({ ...affect, type, boundaryViolation: cues.boundaryViolation });
 
-  // 与规则抽取器保持同一条边界：warmth 只能来自正向表达，负面事件不得抬高“温度”。
-  if (affect.v < 0.15) delete obs.warmth;
+  // 与规则抽取器保持同一条边界：warmth 只能来自正向表达，负面事件或边界侵犯不得抬高“温度”。
+  if (affect.v < 0.15 || (cues.boundaryViolation ?? 0) >= 0.5) delete obs.warmth;
+  if ((cues.boundaryViolation ?? 0) >= 0.5 && obs.boundary == null) {
+    obs.boundary = round(clamp(1 - cues.boundaryViolation, 0, 1), 4);
+  }
 
   const requestedCounter = Array.isArray(raw.counter_of) ? raw.counter_of : [];
   const counterDims = requestedCounter.filter((dimension) => (
@@ -262,7 +289,7 @@ export function normalizePerception(raw, { text, cfg, relation = null } = {}) {
     obs,
     counterDims,
     uncertaintyNote,
-    source: 'llm',
+    source,
   };
 }
 

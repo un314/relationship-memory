@@ -39,6 +39,7 @@ const MIME = {
 
 const DECLARED_TYPES = new Set(['知己', '朋友', '家人', '虚拟恋人', '未定义']);
 const AUDIT_RESULTS = new Set(['confirm', 'deny', 'correct', 'skip']);
+const BOOT_TIER_NAMES = new Set(['auto', 'compact', 'standard', 'deep']);
 
 function sendJson(res, status, payload) {
   const body = JSON.stringify(payload);
@@ -223,7 +224,11 @@ export function createPanelServer({
       }
 
       if (req.method === 'GET' && route === '/api/agents') {
-        sendJson(res, 200, { agents: store.listAgents() });
+        const agents = store.listAgents().map((agent) => ({
+          ...agent,
+          traits: store.listAgentTraits(agent.agentId),
+        }));
+        sendJson(res, 200, { agents });
         return;
       }
 
@@ -350,11 +355,19 @@ export function createPanelServer({
         const agentId = agentOf(url);
         const userId = userOf(url);
         const project = (url.searchParams.get('project') ?? '').trim() || 'global';
-        const rawBudget = url.searchParams.get('budget');
-        const tokenBudget = rawBudget != null && rawBudget !== '' ? Number(rawBudget) : 600;
-        if (Number.isNaN(tokenBudget) || tokenBudget <= 0) {
-          sendJson(res, 400, { error: 'budget 必须为正数' });
+        const rawTier = (url.searchParams.get('tier') ?? '').trim() || 'auto';
+        if (!BOOT_TIER_NAMES.has(rawTier)) {
+          sendJson(res, 400, { error: 'tier 只能是 auto/compact/standard/deep' });
           return;
+        }
+        const rawBudget = url.searchParams.get('budget');
+        let tokenBudget;
+        if (rawBudget != null && rawBudget !== '') {
+          tokenBudget = Number(rawBudget);
+          if (Number.isNaN(tokenBudget) || tokenBudget <= 0) {
+            sendJson(res, 400, { error: 'budget 必须为正数' });
+            return;
+          }
         }
         const packet = buildBootPacket({
           store,
@@ -363,6 +376,8 @@ export function createPanelServer({
           userId,
           project,
           tokenBudget,
+          tier: rawTier,
+          now: now(),
         });
         sendJson(res, 200, packet);
         return;
@@ -387,6 +402,7 @@ export function createPanelServer({
           ...status,
           agentId,
           agent: store.getAgent(agentId),
+          traits: store.listAgentTraits(agentId),
           tiers: tierCounts(events, at, cfg),
           relationSeries: series.points,
           llm: llmInfo(cfg, llm),

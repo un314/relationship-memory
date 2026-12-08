@@ -176,4 +176,63 @@ export class Brain {
       affective: this.readout(),
     };
   }
+
+  /**
+   * 导出紧凑 JSON 快照（约 <1KB），用于跨进程持久化体内调质、脑区放电率、节拍与稳态计数。
+   */
+  exportSnapshot() {
+    const modulators = {};
+    for (const [name, value] of Object.entries(this.modulators.values)) {
+      modulators[name] = round(value, 5);
+    }
+    const rates = {};
+    for (const pool of this.pools) {
+      rates[pool.name] = round(this.rates.get(pool.name) ?? 0, 4);
+    }
+    return {
+      version: 1,
+      seed: this.config.seed,
+      tickIndex: this.tickIndex,
+      timeMs: round(this.timeMs, 2),
+      lastTickSpikes: this.lastTickSpikes,
+      homeostasisCountdown: this.homeostasisCountdown,
+      modulators,
+      rates,
+    };
+  }
+
+  /**
+   * 从持久化快照恢复神经元脑的调质、脑区放电率、节拍与稳态状态。
+   */
+  importSnapshot(snap) {
+    if (!snap || typeof snap !== 'object') return false;
+    if (Number.isFinite(Number(snap.tickIndex))) {
+      this.tickIndex = Math.max(0, Math.floor(Number(snap.tickIndex)));
+    }
+    if (Number.isFinite(Number(snap.timeMs))) {
+      this.timeMs = Math.max(0, Number(snap.timeMs));
+    }
+    if (Number.isFinite(Number(snap.lastTickSpikes))) {
+      this.lastTickSpikes = Math.max(0, Math.floor(Number(snap.lastTickSpikes)));
+    }
+    if (Number.isFinite(Number(snap.homeostasisCountdown))) {
+      this.homeostasisCountdown = Math.max(0, Math.floor(Number(snap.homeostasisCountdown)));
+    }
+    if (snap.modulators && typeof snap.modulators === 'object') {
+      for (const [name, value] of Object.entries(snap.modulators)) {
+        if (name in this.modulators.values && Number.isFinite(Number(value))) {
+          this.modulators.set(name, Number(value));
+        }
+      }
+    }
+    if (snap.rates && typeof snap.rates === 'object') {
+      for (const pool of this.pools) {
+        const rate = snap.rates[pool.name];
+        if (Number.isFinite(Number(rate))) {
+          this.rates.set(pool.name, Math.max(0, Number(rate)));
+        }
+      }
+    }
+    return true;
+  }
 }

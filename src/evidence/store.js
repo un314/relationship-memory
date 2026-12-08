@@ -224,6 +224,24 @@ CREATE TABLE IF NOT EXISTS handoffs (
 );
 CREATE INDEX IF NOT EXISTS idx_handoffs_scope
   ON handoffs(agent_id, user_id, project, status, id);
+
+CREATE TABLE IF NOT EXISTS neuron_state (
+  user_id    TEXT PRIMARY KEY,
+  state_json TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS agent_traits (
+  agent_id     TEXT NOT NULL,
+  trait        TEXT NOT NULL,
+  value        REAL NOT NULL,
+  confidence   REAL NOT NULL,
+  weight       REAL NOT NULL,
+  evidence     TEXT NOT NULL DEFAULT '[]',
+  counter      TEXT NOT NULL DEFAULT '[]',
+  last_updated TEXT NOT NULL,
+  PRIMARY KEY (agent_id, trait)
+);
 `;
 
 function rowToEvent(row) {
@@ -284,12 +302,32 @@ function rowToAgent(row) {
   };
 }
 
+function rowToAgentTrait(row) {
+  if (!row) return null;
+  return {
+    agentId: row.agent_id,
+    trait: row.trait,
+    value: row.value,
+    confidence: row.confidence,
+    weight: row.weight,
+    evidence: jparse(row.evidence, []),
+    counter: jparse(row.counter, []),
+    lastUpdated: row.last_updated,
+  };
+}
+
 export class Store {
   constructor(dbPath) {
+    this.dbPath = dbPath;
     if (dbPath !== ':memory:') {
       fs.mkdirSync(path.dirname(dbPath), { recursive: true });
     }
     this.db = new DatabaseSync(dbPath);
+    if (dbPath !== ':memory:') {
+      this.db.exec('PRAGMA journal_mode = WAL; PRAGMA busy_timeout = 5000; PRAGMA foreign_keys = ON;');
+    } else {
+      this.db.exec('PRAGMA foreign_keys = ON;');
+    }
     this.db.exec(SCHEMA);
   }
 
@@ -816,6 +854,71 @@ export class Store {
       'UPDATE agents SET shared_memes = ?, updated_at = ? WHERE agent_id = ?'
     ).run(jstr(sharedMemes), nowTs, agentId);
     return this.getAgent(agentId);
+  }
+
+  // ---------- neuron_state ----------
+
+  getNeuronState(userId) {
+    const row = this.db.prepare(
+      'SELECT * FROM neuron_state WHERE user_id = ?'
+    ).get(userId);
+    if (!row) return null;
+    return {
+      userId: row.user_id,
+      state: jparse(row.state_json, null),
+      updatedAt: row.updated_at,
+    };
+  }
+
+  saveNeuronState(userId, state, now = new Date()) {
+    const ts = iso(now);
+    this.db.prepare(`
+      INSERT INTO neuron_state(user_id, state_json, updated_at)
+      VALUES (?, ?, ?)
+      ON CONFLICT(user_id) DO UPDATE SET
+        state_json = excluded.state_json,
+        updated_at = excluded.updated_at
+    `).run(userId, jstr(state), ts);
+    return this.getNeuronState(userId);
+  }
+
+  // ---------- agent_traits ----------
+
+  listAgentTraits(agentId) {
+    return this.db.prepare(
+      'SELECT * FROM agent_traits WHERE agent_id = ? ORDER BY trait ASC'
+    ).all(agentId).map(rowToAgentTrait);
+  }
+
+  saveAgentTrait(row) {
+    const agentId = row.agentId ?? row.agent_id;
+    const trait = row.trait;
+    const lastUpdated = iso(row.lastUpdated ?? row.last_updated ?? new Date());
+    this.db.prepare(`
+      INSERT INTO agent_traits(
+        agent_id, trait, value, confidence, weight, evidence, counter, last_updated
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+      ON CONFLICT(agent_id, trait) DO UPDATE SET
+        value = excluded.value,
+        confidence = excluded.confidence,
+        weight = excluded.weight,
+        evidence = excluded.evidence,
+        counter = excluded.counter,
+        last_updated = excluded.last_updated
+    `).run(
+      agentId,
+      trait,
+      row.value,
+      row.confidence,
+      row.weight,
+      jstr(row.evidence ?? []),
+      jstr(row.counter ?? []),
+      lastUpdated,
+    );
+    const saved = this.db.prepare(
+      'SELECT * FROM agent_traits WHERE agent_id = ? AND trait = ?'
+    ).get(agentId, trait);
+    return rowToAgentTrait(saved);
   }
 
   // ---------- stats ----------

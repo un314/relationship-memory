@@ -30,6 +30,7 @@ export function buildInjection({
   association = null,
   appraisal = null,
   repair = null,
+  elapsedDays = 0,
 }) {
   const pm = pmSummary(impressions, cfg);
   const asmText = asmSummary(asm);
@@ -41,12 +42,21 @@ export function buildInjection({
     ? `【联想】想起：${assocTop.summary}（${assocTop.ageDays} 天前，激活 ${assocTop.similarity}）`
     : '';
   const apprText = appraisalText(appraisal);
+  const days = Number(elapsedDays ?? 0);
+  const timeGapText = Number.isFinite(days) && days >= 1
+    ? `【时间间隔】距上次互动 ${Math.round(days)} 天`
+    : '';
+
+  const userAffectInferred = asmText;
+  const agentInternalState = [stance.text, interoText].filter(Boolean).join('｜');
+
   const raw = [
     '【常量注入卡】',
-    `【情感状态】${asmText}`,
+    timeGapText,
+    `【情感状态（用户推断）】${userAffectInferred}`,
     interoText,
     apprText,
-    `【关系立场】${stance.text}`,
+    `【关系立场（系统内部）】${stance.text}`,
     `【用户画像】${pm.text}`,
     `【关系】${rmText}`,
     assocText,
@@ -56,8 +66,12 @@ export function buildInjection({
     text,
     tokens: tokenEstimate(text, cfg.context.charsPerToken),
     budget: cfg.context.tokenBudget,
+    elapsedDays: Number.isFinite(days) ? days : 0,
     parts: {
       asm: asmText,
+      userAffectInferred,
+      agentInternalState,
+      timeGap: timeGapText,
       pm: pm.text,
       rm: rmText,
       interoception: interoText,

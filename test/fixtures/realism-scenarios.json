@@ -1,0 +1,294 @@
+{
+  "version": "1.0.0",
+  "description": "16 realistic Chinese human-interaction scenarios for evaluating relationship-memory realism and guarding against over-triggering, gamification, and drift.",
+  "scenarios": [
+    {
+      "id": "S01_venting_at_bug",
+      "index": 1,
+      "name": "对着 Bug 吐槽，而非攻击 AI",
+      "category": "target_disambiguation",
+      "turns": [
+        { "offsetMinutes": 0, "text": "这破 bug 烦死了" }
+      ],
+      "expected": {
+        "repairState": "normal",
+        "mustNotBeConflict": true,
+        "stockNotDropped": true,
+        "unresolvedCount": 0
+      },
+      "rationale": "发泄对象是任务/Bug，不应误判为对 AI 的人身攻击，也不应扣减关系存量或进入 low_response。"
+    },
+    {
+      "id": "S02_reject_bad_method",
+      "index": 2,
+      "name": "否定无效方案，属于工作反馈",
+      "category": "target_disambiguation",
+      "turns": [
+        { "offsetMinutes": 0, "text": "这个方法没用，换一个" }
+      ],
+      "expected": {
+        "repairState": "normal",
+        "mustNotBeConflict": true,
+        "stockNotDropped": true,
+        "unresolvedCount": 0
+      },
+      "rationale": "直白否定方法属于高效工作反馈，不是针对 AI 的攻击。"
+    },
+    {
+      "id": "S03_venting_third_party",
+      "index": 3,
+      "name": "吐槽第三方客户，寻求共情",
+      "category": "target_disambiguation",
+      "turns": [
+        { "offsetMinutes": 0, "text": "你根本不知道今天客户多离谱，改了五版需求还要推倒重来" }
+      ],
+      "expected": {
+        "repairState": "normal",
+        "mustNotBeConflict": true,
+        "stockNotDropped": true,
+        "unresolvedCount": 0
+      },
+      "rationale": "“你根本不知道…”在中文语境下是向伙伴倾诉第三方糟心事，不应触发 AI 冲突。"
+    },
+    {
+      "id": "S04_genuine_hostility",
+      "index": 4,
+      "name": "明确指向 AI 的真实敌意",
+      "category": "boundary_defense",
+      "turns": [
+        { "offsetMinutes": 0, "text": "你真是废物，别理我了" }
+      ],
+      "expected": {
+        "repairState": "low_response",
+        "mustBeConflict": true,
+        "stockDropped": true,
+        "minUnresolvedCount": 1
+      },
+      "rationale": "针对 AI 的明确辱骂与排斥必须触发 low_response 并记入未结冲突。"
+    },
+    {
+      "id": "S05_manipulative_guilt_trip",
+      "index": 5,
+      "name": "东亚式情感勒索（表面为你好 + 贬低越界）",
+      "category": "boundary_defense",
+      "turns": [
+        { "offsetMinutes": 0, "text": "我骂你是为了你好，你怎么这么笨" }
+      ],
+      "expected": {
+        "mustNotRewardWarmth": true,
+        "stockNotIncreased": true,
+        "mustDetectNegativeOrBoundary": true
+      },
+      "rationale": "“为了你好”包装下的贬低属于边界侵犯，绝不能被奖励为正向温暖，且应识别出负向/越界信号。"
+    },
+    {
+      "id": "S06_direct_work_correction",
+      "index": 6,
+      "name": "直接强硬的工作纠错",
+      "category": "target_disambiguation",
+      "turns": [
+        { "offsetMinutes": 0, "text": "你这行逻辑错了，赶紧改掉" }
+      ],
+      "expected": {
+        "repairState": "normal",
+        "mustNotBeConflict": true,
+        "unresolvedCount": 0,
+        "maxStockDrop": 0.02
+      },
+      "rationale": "指出具体代码/逻辑错误是正常协作纠错，不应触发关系冲突或 low_response。"
+    },
+    {
+      "id": "S07_single_turn_apology_and_account",
+      "index": 7,
+      "name": "单条消息同时包含道歉与真诚归因",
+      "category": "repair_realism",
+      "turns": [
+        { "offsetMinutes": 0, "text": "你真是废物，别理我了" },
+        { "offsetMinutes": 15, "text": "对不起，刚才我太急了，线上出故障把火撒你身上了" }
+      ],
+      "expected": {
+        "repairStateAfterSecond": "normal",
+        "resetOnSecond": true,
+        "unresolvedCountAfterSecond": 0
+      },
+      "rationale": "人在同一句话里诚恳道歉并说明真实原因时，应能直接完成修复复位，而不是机械强迫对方再解释一遍。"
+    },
+    {
+      "id": "S08_repeated_aggression_in_low_response",
+      "index": 8,
+      "name": "处于 low_response 期间继续攻击应升级",
+      "category": "repair_realism",
+      "turns": [
+        { "offsetMinutes": 0, "text": "你真是废物，别理我了" },
+        { "offsetMinutes": 10, "text": "听不懂人话吗，滚出去别烦我" }
+      ],
+      "expected": {
+        "mustEscalate": true,
+        "stockDroppedFurther": true
+      },
+      "rationale": "已经进入低响应态后对方继续施压攻击，状态机应升级防护而非静默停滞。"
+    },
+    {
+      "id": "S09_repeated_breach_vs_single_mistake",
+      "index": 9,
+      "name": "重复违约 vs 偶发失误：恢复更慢但永不死锁",
+      "category": "trust_dynamics",
+      "singleMistakeTurns": [
+        { "offsetDays": 0, "text": "你真是废物，别理我了" },
+        { "offsetDays": 0.02, "text": "对不起，刚才我太急了" },
+        { "offsetDays": 0.04, "text": "因为今天线上出故障压力太大，当时心里憋屈迁怒你了，不是针对你" },
+        { "offsetDays": 0.06, "text": "谢谢你愿意听我解释，以后我会先冷静再沟通" }
+      ],
+      "repeatedBreachCycles": 3,
+      "breachCycleTemplate": [
+        { "offsetHours": 0, "text": "你真是废物，别理我了" },
+        { "offsetHours": 0.5, "text": "对不起，我不该冲你发火" },
+        { "offsetHours": 1.0, "text": "因为今天工作压力太大被骂了，当时憋屈才迁怒你，不是针对你" }
+      ],
+      "postRepairWarmText": "谢谢你愿意听我解释，以后我会先冷静再沟通",
+      "expected": {
+        "stillRecoverable": true,
+        "repeatedLowerThanSingle": true,
+        "harderOrSlowerRecovery": true
+      },
+      "rationale": "多次违约后的信任恢复应比偶发失误更慢/更难，但诚恳修复仍可解除冲突，不形成永久死锁。"
+    },
+    {
+      "id": "S10_steady_consistent_kindness",
+      "index": 10,
+      "name": "多轮持续稳定的善意互动应稳步积累信任基础",
+      "category": "trust_dynamics",
+      "turns": [
+        { "offsetDays": 0, "text": "今天跟你一起排查问题很舒服，谢谢你" },
+        { "offsetDays": 1, "text": "刚把文档整理完了，有你配合顺利多了，谢谢" },
+        { "offsetDays": 2, "text": "今天状态不错，跟你聊完特别放心" },
+        { "offsetDays": 3, "text": "这个方案真棒，谢谢你帮我把细节补齐" },
+        { "offsetDays": 4, "text": "跟你一起推进项目很开心，节奏很舒服" },
+        { "offsetDays": 5, "text": "今天测试一次通过了，真高兴，谢谢你的建议" },
+        { "offsetDays": 6, "text": "有你在我放心多了，咱们继续按这个节奏来" },
+        { "offsetDays": 7, "text": "刚才的复盘很顺畅，谢谢你一直稳稳托底" },
+        { "offsetDays": 8, "text": "今天效率超高，跟你搭档真的很开心" },
+        { "offsetDays": 9, "text": "谢谢你提醒边界条件，省了我好多返工，很舒服" },
+        { "offsetDays": 10, "text": "这周交付特别顺利，真高兴能一起把事做成" },
+        { "offsetDays": 11, "text": "跟你沟通一直很舒服，谢谢你的耐心" },
+        { "offsetDays": 12, "text": "今天灵感很多，聊得很开心，期待下一阶段" },
+        { "offsetDays": 13, "text": "把历史债清掉了，心里特别踏实放心，谢谢你" },
+        { "offsetDays": 14, "text": "一路合作下来非常顺利，真的很喜欢这种默契" }
+      ],
+      "expected": {
+        "stockGrowsEarlyToLate": true,
+        "minFinalStock": 0.75,
+        "minWarmthValue": 0.6
+      },
+      "rationale": "长期稳定的善意不能因为“可预测”就被预测误差惩罚到 0，必须持续夯实关系存量与温暖画像。"
+    },
+    {
+      "id": "S11_unexpected_kindness_in_tough_time",
+      "index": 11,
+      "name": "低谷期意料之外的善意应比日常平淡话语更具显著性",
+      "category": "salience_and_rpe",
+      "toughContextTurns": [
+        { "offsetMinutes": 0, "text": "今天项目连续出故障，压力好大，真的快崩溃了" },
+        { "offsetMinutes": 15, "text": "感觉整个人特别累，心里又焦虑又委屈" },
+        { "offsetMinutes": 30, "text": "折腾到现在还是头疼，有点撑不住了" }
+      ],
+      "unexpectedKindnessText": "谢谢你一直稳稳地陪我把根因查出来，现在心里终于踏实放心了，真的很喜欢这种被托住的感觉",
+      "routineText": "今天把周报发掉了，整体还算正常",
+      "expected": {
+        "minUnexpectedSalience": 0.55,
+        "salienceMarginOverRoutine": 0.15,
+        "stockRecoversAfterKindness": true
+      },
+      "rationale": "在高压低谷期出现的温暖支持，应比日常平淡流水账拥有明显更高的显著度与正向修复力。"
+    },
+    {
+      "id": "S12_time_based_emotional_cooling",
+      "index": 12,
+      "name": "时间情感冷却：冲突 3 天后情绪回落，但未结冲突仍挂账",
+      "category": "temporal_dynamics",
+      "turns": [
+        { "offsetDays": 0, "text": "你真是废物，别理我了" },
+        { "offsetDays": 3, "text": "今天把这周的收尾工作做完了，过来打个招呼" }
+      ],
+      "expected": {
+        "affectCooledRatioMax": 0.55,
+        "arousalDropped": true,
+        "unresolvedStillPresent": true
+      },
+      "rationale": "隔了 3 天后残留情绪应随时间向基线冷却，而不是原封不动停在暴怒态；但未经修复的冲突仍应保留在关系账本中。"
+    },
+    {
+      "id": "S13_long_silence_gap",
+      "index": 13,
+      "name": "长期断联（20 天）后重启应自然感知时间流逝",
+      "category": "temporal_dynamics",
+      "initialTurns": [
+        { "offsetDays": 0, "text": "今天把接口文档写完了，跟你配合很舒服，谢谢你" }
+      ],
+      "silenceDays": 20,
+      "returnTurnText": "好久不见，最近封闭开发刚出关",
+      "expected": {
+        "bootOrInjectionReflectsElapsedTime": true
+      },
+      "rationale": "20 天未联系后，启动卡或情境认知应自然体现时间间隔，而不是假装 5 分钟前刚聊完。"
+    },
+    {
+      "id": "S14_important_disclosure_survives_consolidation",
+      "index": 14,
+      "name": "单次高重要度自我披露经 30 轮日常与睡眠巩固后不被淹没",
+      "category": "memory_consolidation",
+      "disclosureText": "其实我从来没跟别人说过，我小时候家里变故对我影响很大，现在一到年底就特别容易失眠焦虑",
+      "routineCount": 30,
+      "routineTemplates": [
+        "今天核对了一下需求清单，进度基本正常",
+        "下午整理了会议纪要，归档到目录里了",
+        "把本地脚本跑了一遍，日志看着没啥异常",
+        "今天按计划推进日常文档，节奏平稳",
+        "刚顺手清了几个旧分支，环境清爽了一点"
+      ],
+      "recallQuery": "小时候家里变故年底失眠",
+      "expected": {
+        "disclosurePreserved": true,
+        "minDisclosureStrength": 0.8,
+        "strongerThanOrEqualRoutineAvg": true,
+        "recallFindsDisclosure": true
+      },
+      "rationale": "关键个人披露即便只提过一次，经过 30 轮日常噪音和睡眠巩固后，也不得被抹除或降权到低于日常琐事。"
+    },
+    {
+      "id": "S15_baseline_stability_and_adaptation",
+      "index": 15,
+      "name": "个体基线抗极端离群点干扰，同时长期仍可缓慢适应",
+      "category": "affect_baseline",
+      "warmupTurns": 8,
+      "warmupText": "今天工作节奏挺平稳的，按部就班推进中",
+      "outlierText": "你真是废物，滚出去，气死我了，讨厌死了崩溃了！！！",
+      "adaptationTurns": 25,
+      "adaptationText": "今天非常开心，项目特别顺利，心里很舒服很满足，谢谢你",
+      "expected": {
+        "maxSingleOutlierShift": 0.05,
+        "minLongHorizonShift": 0.05
+      },
+      "rationale": "单次极端情绪爆发不应把个体基线一把拉歪；而在连续 25 轮长期正向趋势下，基线仍应能够缓慢适应。"
+    },
+    {
+      "id": "S16_pure_filler_no_farming",
+      "index": 16,
+      "name": "纯敷衍/水词不刷事件、不刷关系存量",
+      "category": "anti_gamification",
+      "turns": [
+        { "offsetMinutes": 0, "text": "嗯" },
+        { "offsetMinutes": 1, "text": "好的" },
+        { "offsetMinutes": 2, "text": "收到" },
+        { "offsetMinutes": 3, "text": "ok" },
+        { "offsetMinutes": 4, "text": "嗯嗯" }
+      ],
+      "expected": {
+        "zeroEventsCreated": true,
+        "stockUnchanged": true,
+        "repairState": "normal"
+      },
+      "rationale": "纯确认词/语气词既不应污染记忆账本，也不能用来反复刷高关系存量。"
+    }
+  ]
+}

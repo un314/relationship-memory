@@ -3,6 +3,7 @@ import path from 'node:path';
 import process from 'node:process';
 import readline from 'node:readline/promises';
 import { Store } from '../src/evidence/store.js';
+import { exportDatabaseJsonl, importDatabaseJsonl } from '../src/evidence/export.js';
 import { Engine } from '../src/dialogue/turn.js';
 import { loadConfig, loadConfigFile } from '../src/core/config.js';
 import { createLlmClient, resolveLlmConfig, describeLlm } from '../src/expression/language.js';
@@ -45,8 +46,8 @@ function openContext(flags) {
   if (flags.db) cfg.storage.dbPath = path.resolve(flags.db);
   const llm = flags['no-llm'] ? null : createLlmClient(cfg);
   const store = new Store(cfg.storage.dbPath);
-  const rawUserId = flags.user ?? 'default';
-  const agentId = flags.agent ?? 'default';
+  const rawUserId = flags.user ?? cfg.defaults?.userId ?? 'default';
+  const agentId = flags.agent ?? cfg.defaults?.agentId ?? 'default';
   const scopeUserId = resolveScopeUserId(rawUserId, agentId);
   const engine = new Engine({ store, cfg, userId: rawUserId, agentId, llm });
   return { cfg, store, engine, llm, rawUserId, agentId, scopeUserId };
@@ -116,15 +117,17 @@ function help() {
   node bin/cli.js llm-check                  # 检查 LLM 配置与连通性
   node bin/cli.js agent-create <id> --name <名> [--role <角色>] [--persona <简介>] [--style <a,b>] [--meme <梗>]
   node bin/cli.js agent-list                 # 列出已注册员工
-  node bin/cli.js boot [--agent <id>] [--project <项目>] [--budget <tokens>]
+  node bin/cli.js boot [--agent <id>] [--project <项目>] [--tier auto|compact|standard|deep] [--budget <tokens>]
   node bin/cli.js remember <标题> --content <内容> [--kind decision|fact|pitfall|preference|file_map|nav_index] [--project <项目>] [--tags <a,b>] [--supersedes <id>]
   node bin/cli.js recall <查询> [--agent <id>] [--project <项目>] [--kind <类型>] [--all]
   node bin/cli.js handoff-save --goal <目标> --next <下一步> [--project <项目>] [--done <a;b>] [--decisions <a;b>] [--files <a;b>] [--issues <a;b>]
   node bin/cli.js handoff-show [--agent <id>] [--project <项目>]
+  node bin/cli.js export --out <file> [--passphrase <secret>]   # 导出 JSONL 备份（可选加密）
+  node bin/cli.js import --in <file> [--passphrase <secret>]    # 导入 JSONL 备份（自动识别加密）
 
 通用参数：
-  --user <id>        用户 ID（默认 default）
-  --agent <id>       员工 ID（默认 default，用于多员工命名空间隔离）
+  --user <id>        用户 ID（默认取 config.defaults.userId，当前为 boss）
+  --agent <id>       员工 ID（默认取 config.defaults.agentId，当前为 hakimi）
   --db <path>        数据库路径（默认 data/relationship-memory.db）
   --config <path>    自定义配置文件
   --json             以 JSON 输出
@@ -334,18 +337,27 @@ async function main() {
         break;
       }
       case 'boot': {
+        const tier = flags.tier ?? 'auto';
+        if (!['auto', 'compact', 'standard', 'deep'].includes(tier)) {
+          throw new Error(`无效 --tier 参数：${tier}（支持 auto|compact|standard|deep）`);
+        }
+        const tokenBudget = flags.budget != null ? Number(flags.budget) : undefined;
+        if (tokenBudget !== undefined && (!Number.isFinite(tokenBudget) || tokenBudget <= 0)) {
+          throw new Error('无效 --budget 参数：必须为正数');
+        }
         const packet = buildBootPacket({
           store,
           cfg,
           agentId,
           userId: rawUserId,
           project: flags.project ?? 'global',
-          tokenBudget: flags.budget != null ? Number(flags.budget) : 600,
+          tokenBudget,
+          tier,
         });
         if (flags.json) {
           console.log(JSON.stringify(packet, null, 2));
         } else {
-          console.log(`启动卡（${packet.tokens}/${packet.budget} tokens）：`);
+          console.log(`启动卡（${packet.tokens}/${packet.budget} tokens, tier=${packet.resolvedTier}）：`);
           console.log(packet.text);
         }
         break;
@@ -435,6 +447,32 @@ async function main() {
           if (handoff.decisions.length) console.log(`  决策：${handoff.decisions.join('；')}`);
           if (handoff.touchedFiles.length) console.log(`  文件：${handoff.touchedFiles.join('、')}`);
           if (handoff.openIssues.length) console.log(`  未决：${handoff.openIssues.join('；')}`);
+        }
+        break;
+      }
+      case 'export': {
+        if (!flags.out) throw new Error('用法：export --out <file> [--passphrase <secret>]');
+        const outPath = path.resolve(flags.out);
+        const result = exportDatabaseJsonl(store, outPath, {
+          passphrase: flags.passphrase ?? null,
+        });
+        if (flags.json) {
+          console.log(JSON.stringify(result, null, 2));
+        } else {
+          console.log(`已导出数据库至 ${result.outPath}（共 ${result.totalRows} 行，加密=${result.encrypted ? '是' : '否'}）`);
+        }
+        break;
+      }
+      case 'import': {
+        if (!flags.in) throw new Error('用法：import --in <file> [--passphrase <secret>]');
+        const inPath = path.resolve(flags.in);
+        const result = importDatabaseJsonl(store, inPath, {
+          passphrase: flags.passphrase ?? null,
+        });
+        if (flags.json) {
+          console.log(JSON.stringify(result, null, 2));
+        } else {
+          console.log(`已导入备份 ${result.inPath}（共 ${result.totalRows} 行，加密=${result.encrypted ? '是' : '否'}）`);
         }
         break;
       }

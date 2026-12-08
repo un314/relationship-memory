@@ -1,5 +1,5 @@
 import { buildEvent } from '../perception/extract.js';
-import { readAndAppraise, perceiveWithLlm } from '../appraisal/appraise.js';
+import { readAndAppraise, perceiveWithLlm, normalizePerception } from '../appraisal/appraise.js';
 import { updateAsm, asmSummary, hydrateAsm } from '../affect/state.js';
 import { applyRelationEvent, resolveUnresolved, relationSummary } from '../relation/account.js';
 import {
@@ -260,17 +260,21 @@ export class Engine {
     this.engrams = null;
   }
 
-  /** 懒加载神经元网络；同一 Engine 实例跨轮共享同一份体内状态。 */
+  /** 懒加载神经元网络；同一 Engine 实例跨轮共享同一份体内状态，并从 SQLite 恢复上次快照。 */
   ensureBrain() {
     if (!this.neuronEnabled) return null;
     if (!this.brain) {
       this.brain = new Brain({ overrides: { seed: this.cfg.neuron?.seed ?? 42 } });
+      const saved = this.store.getNeuronState?.(this.userId);
+      if (saved?.state) {
+        this.brain.importSnapshot(saved.state);
+      }
     }
     return this.brain;
   }
 
-  /** 事件 → 调质脉冲与脑区刺激 → 推进 → 读出。没有事件时也给一拍基础刺激，保持时间流动。 */
-  advanceNeuron(event) {
+  /** 事件 → 调质脉冲与脑区刺激 → 推进 → 读出并持久化快照。没有事件时也给一拍基础刺激，保持时间流动。 */
+  advanceNeuron(event, now = new Date()) {
     const brain = this.ensureBrain();
     if (!brain) return null;
     let effect = null;
@@ -280,6 +284,7 @@ export class Engine {
       brain.stimulate('sensory', 8, { ms: 30 });
       brain.tick(1);
     }
+    this.store.saveNeuronState?.(this.userId, brain.exportSnapshot(), now);
     return {
       effect,
       interoception: readInteroception(brain),
@@ -322,6 +327,9 @@ export class Engine {
         if (engram) engram.strength = update.after;
       }
     }
+    if (!report.skipped && this.neuronEnabled && this.brain) {
+      this.store.saveNeuronState?.(this.userId, this.brain.exportSnapshot(), now);
+    }
     return report;
   }
 
@@ -336,7 +344,12 @@ export class Engine {
     });
   }
 
-  turn(text, { now = new Date(), perception = null } = {}) {
+  turn(text, {
+    now = new Date(),
+    perception = null,
+    perceived = null,
+    assistantText = null,
+  } = {}) {
     const { store, cfg, userId, sessionId } = this;
 
     store.ensureUser(userId, now);
@@ -350,23 +363,51 @@ export class Engine {
     const repairBefore = store.ensureRepair(userId, now);
     const asmPrev = store.getAsm(userId);
 
+    const lastInteractionAt = asmPrev?.updatedAt ?? (turn > 1 ? relation?.updatedAt : null);
+    const elapsedDays = lastInteractionAt
+      ? Math.max(0, round(daysBetween(lastInteractionAt, now), 1))
+      : 0;
+
     // 1) 感知线索 → 评价 → 情感量（VAD 只能由评价推导，感知层与模型都不直接给）
-    const evaluation = perception ?? readAndAppraise(text, { relation, cfg });
+    let resolvedPerception = perception;
+    if (!resolvedPerception && perceived && typeof perceived === 'object') {
+      resolvedPerception = normalizePerception(perceived, {
+        text,
+        cfg,
+        relation,
+        source: perceived.source ?? 'perceived',
+      });
+    }
+    const evaluation = resolvedPerception ?? readAndAppraise(text, { relation, cfg });
     const { cues, appraisal, affect } = evaluation;
     const asm = updateAsm(asmPrev, affect, now, cfg, userId);
     store.saveAsm(asm);
 
+    // 历史冲突次数用于非线性修复难度与重复违约恢复减速（持久化于事件表，无需改 schema）
+    const pastConflicts = store.listEvents(userId, { limit: 2000, includeArchived: true })
+      .filter((e) => e.type === 'conflict').length;
+
     // 2) 修复状态机
-    const repairStep = stepRepair({ repair: repairBefore, text, now, cfg });
+    const repairStep = stepRepair({
+      repair: repairBefore,
+      text,
+      now,
+      cfg,
+      cues,
+      breachCount: pastConflicts,
+    });
     let repair = repairBefore;
     let neutralizedIds = [];
 
     if (repairStep.changed) {
+      const nextAttempts = (repairStep.reset || repairStep.reason === 'escalation')
+        ? repairBefore.attempts + 1
+        : repairBefore.attempts;
       repair = {
         userId,
         state: repairStep.state,
         since: now,
-        attempts: repairStep.reset ? repairBefore.attempts + 1 : repairBefore.attempts,
+        attempts: nextAttempts,
       };
       store.saveRepair(repair);
     }
@@ -404,19 +445,35 @@ export class Engine {
     });
     let event = null;
     let impressionUpdates = [];
+    const effectiveBreachCount = pastConflicts + (eventInput?.type === 'conflict' ? 1 : 0);
 
     if (eventInput) {
       event = store.addEvent(eventInput);
-      relation = applyRelationEvent(relation, event, now, cfg);
+      relation = applyRelationEvent(relation, event, now, cfg, {
+        breachCount: effectiveBreachCount,
+      });
       if (event.type === 'repair' && neutralizedIds.length) {
         relation = resolveUnresolved(relation, neutralizedIds);
       }
       store.saveRelation(relation);
       impressionUpdates = ingestEvent(store, userId, event, now, cfg);
+    } else {
+      relation = { ...relation, breachCount: effectiveBreachCount };
     }
 
-    // 3.5) 神经元闭环：事件 → 调质/刺激 → 网络推进 → 读出
-    const neuron = this.advanceNeuron(event);
+    // 若调用方同时传入助手回复（例如 MCP 聊天主脑），一并落库保存双方对话
+    if (typeof assistantText === 'string' && assistantText.trim()) {
+      store.addTurn({
+        userId,
+        sessionId,
+        ts: now,
+        role: 'assistant',
+        text: assistantText,
+      });
+    }
+
+    // 3.5) 神经元闭环：事件 → 调质/刺激 → 网络推进 → 读出并持久化
+    const neuron = this.advanceNeuron(event, now);
 
     // 3.6) 联想回忆：线索激活 engram → 旧事自己浮上来
     if (event) this.ensureEngrams().add(event);
@@ -447,6 +504,7 @@ export class Engine {
       association,
       appraisal,
       repair,
+      elapsedDays,
     });
 
     const response = composeResponse({
@@ -474,6 +532,8 @@ export class Engine {
       turn,
       text,
       at: iso(now),
+      elapsedDays,
+      silenceDays: Math.floor(elapsedDays),
       asm,
       asmText: asmSummary(asm),
       cues,
@@ -490,6 +550,9 @@ export class Engine {
         label: repairSummary(repair),
         changed: repairStep.changed,
         reset: Boolean(repairStep.reset),
+        reason: repairStep.reason ?? null,
+        escalation: repairStep.escalation ?? 0,
+        breachCount: effectiveBreachCount,
         quality: repairStep.quality,
         neutralized: neutralizedIds,
       },
@@ -507,8 +570,12 @@ export class Engine {
       association,
       response,
       replyMode: 'rules',
-      perception: perception
-        ? { source: perception.source ?? 'external', type: perception.type, cues: perception.cues }
+      perception: resolvedPerception
+        ? {
+            source: resolvedPerception.source ?? 'external',
+            type: resolvedPerception.type,
+            cues: resolvedPerception.cues,
+          }
         : { source: 'rules', type: evaluation.type, cues },
       promptPayload,
     };

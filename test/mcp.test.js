@@ -476,3 +476,79 @@ test('E2E spawned node bin/mcp.js --db <tempDb> stdio JSON-RPC session', async (
     tmp.cleanup();
   }
 });
+
+test('createMcpHandler: memory_record supports assistantText & perceived, employee_boot supports tier & cfg.defaults', async () => {
+  const store = new Store(':memory:');
+  const cfg = loadConfig();
+  cfg.neuron.enabled = false;
+  cfg.defaults = { userId: 'chief', agentId: 'nova' };
+  const handle = createMcpHandler({ store, cfg });
+
+  try {
+    // Upsert nova using custom default agent
+    const up = await handle(makeReq(1, 'tools/call', {
+      name: 'employee_manage',
+      arguments: { action: 'upsert', agentId: 'nova', name: '诺娃', role: '主伙伴' },
+    }));
+    assert.equal(up.result.isError, undefined);
+
+    // memory_record with assistantText + perceived (omitting agentId/userId to test cfg.defaults)
+    const rec = await handle(makeReq(2, 'tools/call', {
+      name: 'memory_record',
+      arguments: {
+        mode: 'interaction',
+        userText: '这个 bug 真烦人，不过你查得挺快的，辛苦了',
+        assistantText: '问题定位在 SQLite 事务回滚，我马上修好给你验。',
+        perceived: {
+          target: 'task',
+          surfacePolarity: -0.3,
+          intentPolarity: 0.4,
+          boundaryViolation: false,
+          eventType: 'help',
+          summary: '用户吐槽 bug 并肯定排查效率',
+        },
+      },
+    }));
+    assert.equal(rec.result.isError, undefined);
+    assert.match(rec.result.content[0].text, /nova\/chief/);
+    assert.match(rec.result.content[0].text, /assistant=recorded/);
+
+    // Verify both user and assistant turns are stored without duplication
+    const turns = store.listTurns('agent:nova::chief', 10);
+    const userTurns = turns.filter((t) => t.role === 'user');
+    const assistantTurns = turns.filter((t) => t.role === 'assistant');
+    assert.equal(userTurns.length, 1);
+    assert.equal(assistantTurns.length, 1);
+    assert.equal(assistantTurns[0].text, '问题定位在 SQLite 事务回滚，我马上修好给你验。');
+
+    // Invalid perceived type -> toolError
+    const badPerceived = await handle(makeReq(3, 'tools/call', {
+      name: 'memory_record',
+      arguments: {
+        mode: 'interaction',
+        userText: '测试',
+        perceived: ['not-an-object'],
+      },
+    }));
+    assert.equal(badPerceived.result.isError, true);
+    assert.match(badPerceived.result.content[0].text, /Invalid perceived/);
+
+    // employee_boot with tier='standard' and cfg.defaults
+    const bootStd = await handle(makeReq(4, 'tools/call', {
+      name: 'employee_boot',
+      arguments: { tier: 'standard' },
+    }));
+    assert.equal(bootStd.result.isError, undefined);
+    assert.match(bootStd.result.content[0].text, /诺娃/);
+
+    // Invalid tier -> toolError
+    const badTier = await handle(makeReq(5, 'tools/call', {
+      name: 'employee_boot',
+      arguments: { tier: 'ultra' },
+    }));
+    assert.equal(badTier.result.isError, true);
+    assert.match(badTier.result.content[0].text, /Invalid tier/);
+  } finally {
+    store.close();
+  }
+});

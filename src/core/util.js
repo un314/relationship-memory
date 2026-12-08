@@ -34,14 +34,47 @@ export function jstr(value) {
   return JSON.stringify(value ?? null);
 }
 
-export function tokenEstimate(text, charsPerToken = 1.6) {
-  return Math.ceil(String(text ?? '').length / charsPerToken);
+function charTokenWeight(codePoint) {
+  return codePoint <= 0x7f ? 0.25 : 1.05;
 }
 
-export function truncateToTokens(text, tokenBudget, charsPerToken = 1.6) {
-  const maxChars = Math.max(0, Math.floor(tokenBudget * charsPerToken));
-  if (text.length <= maxChars) return text;
-  return `${text.slice(0, Math.max(0, maxChars - 1))}…`;
+export function tokenEstimate(text, _charsPerToken = null) {
+  const s = String(text ?? '');
+  if (!s) return 0;
+  let ascii = 0;
+  let nonAscii = 0;
+  for (const ch of s) {
+    if (ch.codePointAt(0) <= 0x7f) ascii += 1;
+    else nonAscii += 1;
+  }
+  return Math.ceil(nonAscii * 1.05 + ascii / 4);
+}
+
+export function truncateToTokens(text, tokenBudget, _charsPerToken = null) {
+  const s = String(text ?? '');
+  const budget = Math.max(0, Math.floor(Number(tokenBudget) || 0));
+  if (budget === 0 || !s) return '';
+  if (tokenEstimate(s) <= budget) return s;
+
+  const ellipsis = budget >= 2 ? '…' : '.';
+  const ellipsisWeight = ellipsis === '…' ? 1.05 : 0.25;
+  let weight = 0;
+  let out = '';
+  for (const ch of s) {
+    const w = charTokenWeight(ch.codePointAt(0));
+    if (Math.ceil(weight + w + ellipsisWeight - 1e-9) > budget) break;
+    out += ch;
+    weight += w;
+  }
+  let result = `${out}${ellipsis}`;
+  while (result.length > 0 && tokenEstimate(result) > budget) {
+    const chars = Array.from(out);
+    if (!chars.length) return '';
+    chars.pop();
+    out = chars.join('');
+    result = `${out}${ellipsis}`;
+  }
+  return result;
 }
 
 export function mean(nums) {

@@ -3,6 +3,10 @@
     "dbPath": "data/relationship-memory.db",
     "archiveDir": "data/archive"
   },
+  "defaults": {
+    "userId": "boss",
+    "agentId": "hakimi"
+  },
   "appraisal": {
     "relevanceBase": 0.2,
     "relevancePolarity": 0.45,

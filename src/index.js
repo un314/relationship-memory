@@ -1,4 +1,5 @@
 export { Store } from './evidence/store.js';
+export { exportDatabaseJsonl, importDatabaseJsonl, EXPORT_TABLES } from './evidence/export.js';
 export { loadConfig, loadConfigFile, PROJECT_ROOT } from './core/config.js';
 export { Engine, ingestEvent, buildInjection } from './dialogue/turn.js';
 export * from './affect/state.js';

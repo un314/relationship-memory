@@ -535,7 +535,192 @@ test('CLI 端到端：agent-create / agent-list / say --agent / remember / recal
     assert.match(boot.text, /小艾/);
     assert.match(boot.text, /上线电子报销/);
     assert.match(boot.text, /新版哈基米报销全面电子化/);
+
+    // boot --tier standard
+    const bootStd = JSON.parse(runCli([
+      'boot',
+      '--agent', 'xiaoai',
+      '--user', 'u1',
+      '--project', 'ops',
+      '--tier', 'standard',
+      '--json',
+      ...dbArgs,
+    ]));
+    assert.equal(bootStd.resolvedTier, 'standard');
+    assert.equal(bootStd.budget, 1200);
+    assert.ok(bootStd.tokens <= 1200);
   } finally {
     tmp.cleanup();
+  }
+});
+
+test('buildBootPacket：弹性 3 档 tier（auto/compact/standard/deep）、距上次互动时长与自然演化特质', () => {
+  const store = new Store(':memory:');
+  const cfg = loadConfig();
+  cfg.neuron.enabled = false;
+
+  store.upsertAgent({
+    agentId: 'hakimi',
+    name: '哈基米',
+    role: '主伙伴',
+    personaSummary: '',
+    styleTraits: [],
+  });
+  store.saveAgentTrait({
+    agentId: 'hakimi',
+    trait: '直接务实',
+    value: 0.82,
+    confidence: 0.72,
+    weight: 0.8,
+  });
+  store.saveAgentTrait({
+    agentId: 'hakimi',
+    trait: '未成熟特质',
+    value: 0.4,
+    confidence: 0.3,
+    weight: 0.3,
+  });
+
+  const t0 = new Date('2026-06-01T08:00:00.000Z');
+  const engine = new Engine({ store, cfg, userId: 'boss', agentId: 'hakimi' });
+  engine.turn('今天任务推进得很顺利，辛苦了！', { now: t0 });
+
+  // 1) 无复杂交接时 auto → compact (600)
+  const t5h = new Date('2026-06-01T13:30:00.000Z');
+  const autoCompact = buildBootPacket({
+    store,
+    cfg,
+    agentId: 'hakimi',
+    userId: 'boss',
+    project: 'p1',
+    tier: 'auto',
+    now: t5h,
+  });
+  assert.equal(autoCompact.resolvedTier, 'compact');
+  assert.equal(autoCompact.budget, 600);
+  assert.match(autoCompact.text, /距上次互动 5 小时/);
+  assert.match(autoCompact.text, /演化特质：直接务实\(0\.82\)/);
+  assert.doesNotMatch(autoCompact.text, /未成熟特质/);
+
+  // 2) 有复杂交接（>3 touchedFiles）时 auto → standard (1200)，且展示跨天时长
+  saveHandoff(store, {
+    agentId: 'hakimi',
+    userId: 'boss',
+    project: 'p1',
+    goal: '完成大规模架构升级',
+    touchedFiles: ['a.js', 'b.js', 'c.js', 'd.js'],
+    decisions: ['零第三方依赖'],
+    openIssues: [],
+    nextStep: '执行回归测试',
+    now: t0,
+  });
+  const t3d = new Date('2026-06-04T09:00:00.000Z');
+  const autoStandard = buildBootPacket({
+    store,
+    cfg,
+    agentId: 'hakimi',
+    userId: 'boss',
+    project: 'p1',
+    tier: 'auto',
+    now: t3d,
+  });
+  assert.equal(autoStandard.resolvedTier, 'standard');
+  assert.equal(autoStandard.budget, 1200);
+  assert.match(autoStandard.text, /距上次互动 3 天/);
+
+  // 3) 显式指定 compact / standard / deep 与显式 tokenBudget 覆盖
+  const deep = buildBootPacket({
+    store,
+    cfg,
+    agentId: 'hakimi',
+    userId: 'boss',
+    project: 'p1',
+    tier: 'deep',
+    now: t3d,
+  });
+  assert.equal(deep.resolvedTier, 'deep');
+  assert.equal(deep.budget, 2000);
+  assert.ok(deep.tokens <= 2000);
+
+  const override = buildBootPacket({
+    store,
+    cfg,
+    agentId: 'hakimi',
+    userId: 'boss',
+    project: 'p1',
+    tier: 'deep',
+    tokenBudget: 350,
+    now: t3d,
+  });
+  assert.equal(override.resolvedTier, 'deep');
+  assert.equal(override.budget, 350);
+  assert.ok(override.tokens <= 350);
+
+  store.close();
+});
+
+test('CLI export / import 端到端往返（明文与加密）', () => {
+  const srcTmp = makeTempDb('wm-export-src-');
+  const dstTmp = makeTempDb('wm-export-dst-');
+  const encDstTmp = makeTempDb('wm-export-enc-dst-');
+  try {
+    runCli([
+      'agent-create', 'hakimi',
+      '--name', '哈基米',
+      '--role', '主伙伴',
+      '--db', srcTmp.dbPath,
+    ]);
+    runCli([
+      'remember', '迁移验证',
+      '--content', 'JSONL 导出与导入应保留所有工作记忆与员工档案',
+      '--kind', 'fact',
+      '--agent', 'hakimi',
+      '--user', 'boss',
+      '--project', 'backup',
+      '--db', srcTmp.dbPath,
+    ]);
+
+    // 1. 明文导出 & 导入
+    const plainFile = path.join(srcTmp.dir, 'backup.jsonl');
+    const expPlain = JSON.parse(runCli([
+      'export', '--out', plainFile, '--db', srcTmp.dbPath, '--json',
+    ]));
+    assert.equal(expPlain.encrypted, false);
+    assert.ok(expPlain.totalRows >= 2);
+
+    const impPlain = JSON.parse(runCli([
+      'import', '--in', plainFile, '--db', dstTmp.dbPath, '--json',
+    ]));
+    assert.equal(impPlain.encrypted, false);
+    assert.equal(impPlain.counts.agents, 1);
+    assert.equal(impPlain.counts.work_memories, 1);
+
+    const recalledPlain = JSON.parse(runCli([
+      'recall', '迁移验证', '--agent', 'hakimi', '--user', 'boss', '--project', 'backup',
+      '--db', dstTmp.dbPath, '--json',
+    ]));
+    assert.equal(recalledPlain.length, 1);
+    assert.equal(recalledPlain[0].title, '迁移验证');
+
+    // 2. 加密导出 & 导入
+    const encFile = path.join(srcTmp.dir, 'backup.enc.jsonl');
+    const expEnc = JSON.parse(runCli([
+      'export', '--out', encFile, '--passphrase', 's3cr3t-pass', '--db', srcTmp.dbPath, '--json',
+    ]));
+    assert.equal(expEnc.encrypted, true);
+
+    const impEnc = JSON.parse(runCli([
+      'import', '--in', encFile, '--passphrase', 's3cr3t-pass', '--db', encDstTmp.dbPath, '--json',
+    ]));
+    assert.equal(impEnc.encrypted, true);
+    assert.equal(impEnc.counts.work_memories, 1);
+
+    const agentsEnc = JSON.parse(runCli(['agent-list', '--db', encDstTmp.dbPath, '--json']));
+    assert.equal(agentsEnc.length, 1);
+    assert.equal(agentsEnc[0].agentId, 'hakimi');
+  } finally {
+    srcTmp.cleanup();
+    dstTmp.cleanup();
+    encDstTmp.cleanup();
   }
 });

@@ -2,14 +2,55 @@ import { clamp, daysBetween, round } from '../core/util.js';
 
 /**
  * 关系存量只随事件更新、不随时间衰减；趋势做均值回归，避免把短暂高热期当常态。
+ * - 非对称损失厌恶：负面人际冲击权重高于同等正向互动
+ * - 目标感知：对着任务/Bug 或第三方吐槽不扣减 AI 关系存量
+ * - 预测误差 + 稳定信任底仓：意外正向强化趋势，持续稳定善意始终保留正向底仓，永不被预测误差清零
+ * - 重复违约恢复减速但不死锁：恢复系数下限 0.25
  */
-export function applyRelationEvent(rel, event, now, cfg) {
+export function applyRelationEvent(rel, event, now, cfg, options = {}) {
   const dt = Math.max(0, daysBetween(rel.updatedAt, now));
   const trendAfterReversion = rel.trend * Math.exp(-dt / cfg.rm.trendReversionDays);
-  const impact = event.valence * event.salience;
+  const rawImpact = event.valence * event.salience;
 
-  const stock = clamp(rel.stock + cfg.rm.stockGain * impact, 0, 1);
-  const trend = clamp(trendAfterReversion + cfg.rm.trendGain * impact, -1, 1);
+  const target = event.cues?.target ?? 'general';
+  const isExternalVenting = event.valence < 0
+    && event.type !== 'conflict'
+    && (target === 'task' || target === 'third_party');
+
+  const negMultiplier = cfg.rm?.negativeMultiplier ?? 1.6;
+  const breachCount = Math.max(0, Number(options.breachCount ?? rel.breachCount ?? 0));
+  const recoveryFactor = breachCount >= 2
+    ? Math.max(0.25, 1 - 0.2 * (breachCount - 1))
+    : 1;
+
+  // 轻微期望值来自当前趋势；计算单轮预测误差（RPE）
+  const expectedValence = clamp(trendAfterReversion, -0.6, 0.6);
+  const rpe = event.valence - expectedValence;
+
+  let stockDelta = 0;
+  let trendDelta = 0;
+
+  if (isExternalVenting) {
+    // 吐槽 Bug/任务或第三方：保留用户情绪记录，但不扣减对 AI 的关系存量
+    stockDelta = 0;
+    trendDelta = 0;
+  } else if (rawImpact < 0) {
+    const weightedImpact = rawImpact * negMultiplier;
+    stockDelta = cfg.rm.stockGain * weightedImpact;
+    trendDelta = cfg.rm.trendGain * weightedImpact * (1 + 0.25 * Math.max(0, -rpe));
+  } else if (event.valence > 0.15 && event.type !== 'conflict') {
+    // 持续正向善意：始终保留正向稳定信任底仓（不被预测误差惩罚到 0）
+    const steadyFloor = Math.max(0.015, cfg.rm.stockGain * rawImpact);
+    const rpeBonus = rpe > 0 ? 0.008 * Math.min(1, rpe) * event.salience : 0;
+    stockDelta = (steadyFloor + rpeBonus) * recoveryFactor;
+    trendDelta = cfg.rm.trendGain * rawImpact * (1 + 0.3 * Math.max(0, rpe)) * recoveryFactor;
+  } else {
+    stockDelta = cfg.rm.stockGain * rawImpact * (rawImpact > 0 ? recoveryFactor : 1);
+    trendDelta = cfg.rm.trendGain * rawImpact;
+  }
+
+  const stock = clamp(rel.stock + stockDelta, 0, 1);
+  const trend = clamp(trendAfterReversion + trendDelta, -1, 1);
 
   const unresolved = [...rel.unresolved];
   if (event.type === 'conflict' && !event.repaired) {
@@ -32,6 +73,7 @@ export function applyRelationEvent(rel, event, now, cfg) {
     trend: round(trend),
     unresolved,
     lastRepair: repaired,
+    breachCount,
     updatedAt: now,
   };
 }
