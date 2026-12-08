@@ -14,6 +14,7 @@
     "mcp": "node bin/mcp.js",
     "neuron": "node bin/neuron-demo.js",
     "engram": "node bin/engram-demo.js",
+    "nightly": "node bin/nightly-maintenance.js",
     "test": "node --test"
   },
   "engines": {
