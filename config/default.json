@@ -1,0 +1,158 @@
+{
+  "storage": {
+    "dbPath": "data/relationship-memory.db",
+    "archiveDir": "data/archive"
+  },
+  "appraisal": {
+    "relevanceBase": 0.2,
+    "relevancePolarity": 0.45,
+    "relevanceIntensity": 0.25,
+    "relevanceGoal": 0.3,
+    "conflictRelevanceBoost": 0.15,
+    "copingBase": 0.25,
+    "copingNeutrality": 0.45,
+    "copingCertainty": 0.2,
+    "copingStock": 0.2,
+    "conflictCopingPenalty": 0.25
+  },
+  "appraisalDerive": {
+    "congruence": 0.65,
+    "norm": 0.25,
+    "relation": 0.1,
+    "arousalBase": 0.1,
+    "arousalGain": 0.9,
+    "dominanceBase": 0.15,
+    "copingGain": 0.55,
+    "agencySelf": 0.1,
+    "agencyOther": -0.1
+  },
+  "asm": {
+    "alpha": 0.25,
+    "coldStartTurns": 8,
+    "populationBaseline": { "v": 0.0, "a": 0.4, "d": 0.55 },
+    "populationSigma": { "v": 0.35, "a": 0.2, "d": 0.2 },
+    "membershipSigma": 0.35,
+    "prototypes": {
+      "anger": { "v": -0.7, "a": 0.85, "d": 0.6 },
+      "anxiety": { "v": -0.5, "a": 0.7, "d": 0.25 },
+      "sadness": { "v": -0.6, "a": 0.35, "d": 0.3 },
+      "joy": { "v": 0.7, "a": 0.6, "d": 0.7 },
+      "calm": { "v": 0.2, "a": 0.15, "d": 0.6 }
+    }
+  },
+  "tma": {
+    "halfLifeDays": 180,
+    "arousalGainK": 0.25,
+    "archiveThresholdDays": 180,
+    "hotDays": 30,
+    "warmDays": 180,
+    "retrievalTopK": 3,
+    "minSummaryEvents": 2
+  },
+  "pm": {
+    "thetaJump": 0.35,
+    "deltaMin": 0.15,
+    "rhoMax": 0.4,
+    "cooldownDays": 7,
+    "aMin": 0.5,
+    "circuitBreakerK": 3,
+    "wMin": 0.3,
+    "mHalf": 3.0,
+    "sigmaRef": 0.5,
+    "gamma": 1.0,
+    "beta": 0.6,
+    "nMin": 3,
+    "cLow": 0.35,
+    "cMin": 0.6,
+    "cExit": 0.55,
+    "alpha1": 0.2,
+    "alpha2": 0.1,
+    "meanMixAlpha": 0.35,
+    "w0": {
+      "boundary": 0.8,
+      "reliability": 0.65,
+      "emotional_stability": 0.5,
+      "warmth": 0.45
+    }
+  },
+  "rm": {
+    "stockGain": 0.12,
+    "trendGain": 0.2,
+    "trendReversionDays": 14,
+    "initialStock": 0.5
+  },
+  "writePolicy": {
+    "minChars": 4,
+    "conflictBoost": 0.2
+  },
+  "retrieval": {
+    "quotaTurns": 20,
+    "alpha": 0.55,
+    "beta": 0.35,
+    "epsilon": 0.1,
+    "threshold": 0.3,
+    "topK": 3
+  },
+  "calibration": {
+    "intervalDays": 3,
+    "itemsPerAudit": 3,
+    "denyPenalty": 0.2,
+    "confirmBonus": 0.05,
+    "fatigueSkipRate": 0.5,
+    "fatigueMultiplier": 2
+  },
+  "repair": {
+    "stochastic": false,
+    "minQuality": 0.35,
+    "baseResetProbability": 0.5,
+    "qualityWeight": 0.4,
+    "neutralizeWindowDays": 3
+  },
+  "context": {
+    "tokenBudget": 450,
+    "charsPerToken": 1.6
+  },
+  "neuron": {
+    "enabled": true,
+    "seed": 42,
+    "ticksPerTurn": 3
+  },
+  "consolidation": {
+    "enabled": true,
+    "debtThreshold": 1.0,
+    "fullCooldownHours": 6,
+    "stressCooldownHours": 2,
+    "maxEventsPerRun": 120,
+    "maxEpisodesPerRun": 30,
+    "dedupeSimilarity": 0.8,
+    "dedupeWindowHours": 24,
+    "segmentGapHours": 6,
+    "segmentOverlap": 0.2,
+    "segmentTurnMinutes": 30,
+    "maxEventsPerEpisode": 20,
+    "replayStrengthGain": 0.25,
+    "decayPerRun": 0.94,
+    "minStrength": 0.2
+  },
+  "llm": {
+    "enabled": true,
+    "provider": "deepseek",
+    "baseUrl": null,
+    "model": null,
+    "apiKey": null,
+    "apiKeyEnv": null,
+    "jsonMode": true,
+    "timeoutMs": 30000,
+    "maxRetries": 1,
+    "extract": {
+      "enabled": true,
+      "temperature": 0.1,
+      "maxTokens": 400
+    },
+    "reply": {
+      "enabled": true,
+      "temperature": 0.7,
+      "maxTokens": 300
+    }
+  }
+}

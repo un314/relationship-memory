@@ -1,0 +1,30 @@
+{
+  "name": "relationship-memory",
+  "version": "0.1.0",
+  "description": "情感记忆与关系状态系统：ASM / PM / RM / TMA 的可运行参考实现",
+  "type": "module",
+  "main": "src/index.js",
+  "bin": {
+    "rmem": "./bin/cli.js"
+  },
+  "scripts": {
+    "start": "node bin/cli.js demo",
+    "demo": "node bin/cli.js demo",
+    "serve": "node bin/serve.js",
+    "mcp": "node bin/mcp.js",
+    "neuron": "node bin/neuron-demo.js",
+    "engram": "node bin/engram-demo.js",
+    "test": "node --test"
+  },
+  "engines": {
+    "node": ">=24.0.0"
+  },
+  "keywords": [
+    "ai",
+    "memory",
+    "affective-computing",
+    "relationship",
+    "sqlite"
+  ],
+  "license": "MIT"
+}

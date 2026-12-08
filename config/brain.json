@@ -1,0 +1,38 @@
+{
+  "seed": 42,
+  "dtMs": 0.5,
+  "substeps": 40,
+  "maxDelayMs": 8,
+  "noiseAmp": 0.7,
+  "tonicRange": [3.2, 4.4],
+  "plasticity": {
+    "enabled": true,
+    "aPlus": 0.006,
+    "aMinus": 0.008,
+    "wMax": 14,
+    "wMin": 0.2,
+    "tauPreMs": 20,
+    "tauPostMs": 20,
+    "learningRate": 1
+  },
+  "homeostasis": {
+    "enabled": true,
+    "targetHz": 6,
+    "strength": 0.08,
+    "minFactor": 0.8,
+    "maxFactor": 1.2,
+    "everyTicks": 5
+  },
+  "criticality": {
+    "windowSteps": 4000,
+    "maxAvalanches": 500
+  },
+  "modulators": {
+    "dopamine": 0.45,
+    "norepinephrine": 0.35,
+    "serotonin": 0.5,
+    "acetylcholine": 0.4,
+    "oxytocin": 0.5,
+    "cortisol": 0.3
+  }
+}
