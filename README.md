@@ -323,4 +323,8 @@ node bin/cli.js status --config ./my-config.json
 
 ## License
 
-MIT
+本项目采用 **非商业开源许可（PolyForm Noncommercial 1.0.0）**，详情见根目录 [LICENSE](LICENSE)：
+- **免费使用**：允许个人学习、学术研究与非营利效率提升免费使用与参与共建；
+- **商用需授权**：任何形式的商业用途均不免费，需事先通过 `dizeyunshuang@outlook.com`（或 GitHub `@un314`）联系作者并取得书面授权。
+
+> **与工作流边界定案（文档跟项目走，记忆跟人走）**：项目需求、代码、架构与正式交接文档统一归档在对应工作区的项目文件夹（及 [un314/plugin-vault](https://github.com/un314/plugin-vault) 工单体系）；本系统只保存智能体在交互中沉淀的情感记忆、关系状态、个人复盘感悟与轻量会话路标，绝不替代项目文档。
