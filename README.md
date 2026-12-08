@@ -2,15 +2,14 @@
 
 面向 AI 可持续交互的**情感记忆与关系状态系统**参考实现。
 
-四模型：**ASM**（情感状态）· **PM**（用户画像）· **RM**（关系状态）· **TMA**（分层记忆库）。
-零第三方依赖，Node.js 24 内置 SQLite，可离线跑通，参数全部可配，方便持续迭代与开源协作。
+四模型：**ASM**（情感状态）· **PM**（用户画像）· **RM**（关系状态）· **TMA**（分层记忆库）。  
+零第三方依赖，基于 Node.js 24 内置 `node:sqlite`，支持离线运行与全参数配置。
 
-> 设计来源：`relationship-memory-spec.md`（v0.2 + v0.1 合并版）。
-> 本实现坚持其边界：只做情感**推断**（inferred），不声称主观体验；关系类型由**用户声明**，系统不替用户命名关系。
->
-> 🧠 **科学依据与开源参照**：本系统融合了认知心理学、情感科学、记忆神经科学与计算神经科学（Izhikevich / STDP / 神经调质 / 临界态 / 海马重放等）的多学科理论，详细论文出处、GitHub 参照项目与防过拟合设计见 **[SCIENTIFIC_FOUNDATIONS.md](SCIENTIFIC_FOUNDATIONS.md)**。
->
-> 🔗 **关联项目（松耦合独立仓库）**：多智能体公司编排、三池热插拔（大脑 × 执行手 × 渠道）与自动化工作流独立维护在 **[un314/plugin-vault](https://github.com/un314/plugin-vault)**。任何一次自然的对话、提问或协作都会自然推动关系演化——本系统明确反对“游戏化刷好感度条”或预设固定刷分渠道；两个仓库刻意分离是为了防止工程噪音污染多因子情感模型导致过拟合，两者通过标准 MCP 协议（`node bin/mcp.js`）按需联动。
+### 设计边界与延伸阅读
+
+- **核心边界**：系统只做情感**推断**（inferred），不声称主观体验；关系类型必须由**用户声明**，系统不替用户命名关系（设计来源：`relationship-memory-spec.md` v0.2 + v0.1 合并版）。
+- **科学依据与开源参照**：融合认知心理学、情感科学、记忆神经科学与计算神经科学（Izhikevich / STDP / 神经调质 / 临界态 / 海马重放等），论文出处、参照项目与防过拟合设计见 **[SCIENTIFIC_FOUNDATIONS.md](SCIENTIFIC_FOUNDATIONS.md)**。
+- **关联项目（松耦合独立仓库）**：多智能体编排、三池解耦（大脑 × 执行手 × 渠道）与自动化工作流独立维护在 **[un314/plugin-vault](https://github.com/un314/plugin-vault)**。任何自然的对话、提问或协作都会自然推动关系演化——本系统明确反对“游戏化刷好感度条”或固定刷分渠道；两个仓库刻意分离，以防高频工程噪音污染多因子情感模型导致过拟合，两者通过标准 MCP 协议（`node bin/mcp.js`）按需联动。
 
 ---
 
@@ -25,34 +24,40 @@ cd relationship-memory
 node bin/cli.js demo
 # 或 npm start
 
-# 2. 交互式对话
+# 2. 交互式对话 / 单轮对话 / 查看状态
 node bin/cli.js chat
-
-# 3. 单轮对话 / 查看状态
 node bin/cli.js say "今天有点累，不过谢谢你陪我"
 node bin/cli.js status
 
-# 4. LLM 相关
-node bin/cli.js llm-check                # 检查密钥与连通性
-node bin/cli.js chat --no-llm            # 强制离线，只用规则抽取器
+# 3. 多主体启动上下文与 MCP 服务
+node bin/cli.js boot --tier auto                        # 按需分级生成会话启动上下文（auto|compact|standard|deep）
+node bin/mcp.js                                         # 启动标准 MCP 服务（或 npm run mcp）
 
-# 5. 其他
+# 4. 备份导出与导入（JSONL，支持可选加密）
+node bin/cli.js export --out backup.jsonl               # 加 --passphrase <secret> 可加密导出
+node bin/cli.js import --in backup.jsonl                # 自动识别加密备份
+
+# 5. LLM 相关
+node bin/cli.js llm-check                               # 检查密钥与连通性
+node bin/cli.js chat --no-llm                           # 强制离线，只用规则抽取器
+
+# 6. 核对、归档与关系声明
 node bin/cli.js audit
 node bin/cli.js audit-resolve 1 confirm
 node bin/cli.js archive
 node bin/cli.js declare 知己
 node bin/cli.js init
 
-# 6. 可视化面板（本地网页）
-node bin/serve.js                              # 打开 http://127.0.0.1:4317/
-node bin/serve.js --db data/demo.db            # 用演示库：http://127.0.0.1:4317/?user=demo-user
+# 7. 可视化面板（本地网页）
+node bin/serve.js                                       # 打开 http://127.0.0.1:4317/
+node bin/serve.js --db data/demo.db                     # 使用演示库：http://127.0.0.1:4317/?user=demo-user
 ```
 
-默认数据库：`data/relationship-memory.db`；演示库：`data/demo.db`（每次重建，用户为 `demo-user`）。
-所有命令支持 `--user <id>`、`--db <path>`、`--config <path>`、`--json`、`--no-llm`。
+默认数据库：`data/relationship-memory.db`；演示库：`data/demo.db`（每次重建，用户为 `demo-user`）。  
+所有命令支持 `--user <id>`、`--agent <id>`、`--db <path>`、`--config <path>`、`--json`、`--no-llm`。
 
 ```bash
-npm test        # 37 个单元/集成测试
+npm test        # 等价于 node --test，共 97 个单元/集成测试（含 16 组真人感评测）
 ```
 
 ---
@@ -84,6 +89,7 @@ npm test        # 37 个单元/集成测试
 ```
 relationship-memory/
 ├── bin/cli.js              # 命令行入口
+├── bin/mcp.js              # MCP 服务入口
 ├── bin/serve.js            # 可视化面板服务入口
 ├── bin/neuron-demo.js      # 神经元骨架演示
 ├── public/index.html       # 单文件面板（内联 CSS/JS，无 CDN）
@@ -248,7 +254,7 @@ node bin/consolidate-demo.js   # 重放—巩固：分段、摘要、改写记�
 - **可塑性**：STDP（先到者增强、后到者削弱）＋ 稳态缩放（把各脑区放电率拉回目标值）。
 - **神经调质**：多巴胺（学习率）、去甲肾上腺素（唤醒增益）、血清素（时间视野）、乙酰胆碱（注意聚焦）、催产素（社会增益）、皮质醇（抑制与噪声）。调质不改结论，改整个网络的参数。
 - **观测**：脑区放电率、调质水平、分支比 σ、神经雪崩规模。
-- **闭环**：冲突/修复/承诺/求助/披露 → 调质脉冲与脑区刺激 → 推进若干拍 → 读出为注入卡的【内部偏置】。`config.default.json` 的 `neuron.enabled` 可整体关闭，退回纯四模型。
+- **闭环**：冲突/修复/承诺/求助/披露 → 调质脉冲与脑区刺激 → 推进若干拍 → 读出为注入卡的【内部偏置】。`config/default.json` 的 `neuron.enabled` 可整体关闭，退回纯四模型。
 
 四个「像人」的条件与当前进度：
 
@@ -315,16 +321,23 @@ node bin/cli.js status --config ./my-config.json
 - [ ] 巩固自动触发（会话启动 / 每日一次 / 面板按钮）
 - [ ] 神经元层深度接入：真实群体编码读出、三因子 STDP、临界性闭环
 - [ ] 面板新增神经元标签页（光栅图、脑区热力图、调质曲线）
-- [ ] 多用户/多会话隔离与导出
+- [x] 多主体隔离、分级启动上下文（`boot --tier auto`）与 MCP 服务（`node bin/mcp.js`）
 - [ ] 参数标定脚本（对应设计文档附录 D 的测试计划）
-- [ ] 记忆导出/导入（JSONL）与可复现实验
+- [x] 记忆导出 / 导入（JSONL，支持可选加密）与可复现备份
+
+---
+
+## 与工作流系统的职责边界
+
+> **文档跟项目走，记忆跟人走**
+
+项目需求、代码、架构与正式交接文档统一归档在对应工作区的项目文件夹（及 [un314/plugin-vault](https://github.com/un314/plugin-vault) 工单体系）；本系统只保存智能体在交互中沉淀的情感记忆、关系状态、个人复盘感悟与轻量会话路标，不替代项目文档。
 
 ---
 
 ## License
 
-本项目采用 **非商业开源许可（PolyForm Noncommercial 1.0.0）**，详情见根目录 [LICENSE](LICENSE)：
+本项目采用 **PolyForm Noncommercial 1.0.0** 非商业开源许可，详情见根目录 [LICENSE](LICENSE)：
+
 - **免费使用**：允许个人学习、学术研究与非营利效率提升免费使用与参与共建；
 - **商用需授权**：任何形式的商业用途均不免费，需事先通过 `dizeyunshuang@outlook.com`（或 GitHub `@un314`）联系作者并取得书面授权。
-
-> **与工作流边界定案（文档跟项目走，记忆跟人走）**：项目需求、代码、架构与正式交接文档统一归档在对应工作区的项目文件夹（及 [un314/plugin-vault](https://github.com/un314/plugin-vault) 工单体系）；本系统只保存智能体在交互中沉淀的情感记忆、关系状态、个人复盘感悟与轻量会话路标，绝不替代项目文档。
