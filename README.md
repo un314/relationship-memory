@@ -1,160 +1,163 @@
 # Relationship Memory
 
-面向 AI 可持续交互的**情感记忆与关系状态系统**参考实现。
+**English** | [简体中文](README.zh-CN.md)
 
-四模型：**ASM**（情感状态）· **PM**（用户画像）· **RM**（关系状态）· **TMA**（分层记忆库）。  
-零第三方依赖，基于 Node.js 24 内置 `node:sqlite`，支持离线运行与全参数配置。
+Reference implementation of an **Affective Memory and Relationship State System** for sustainable AI interaction.
 
-### 设计边界与延伸阅读
+Four models: **ASM** (Affective State Model) · **PM** (Persona / User Model) · **RM** (Relationship Model) · **TMA** (Tiered Memory Archive).  
+Zero third-party dependencies, built on Node.js 24 built-in `node:sqlite`, supporting offline execution and full parameterization.
 
-- **核心边界**：系统只做情感**推断**（inferred），不声称主观体验；关系类型必须由**用户声明**，系统不替用户命名关系（设计来源：`relationship-memory-spec.md` v0.2 + v0.1 合并版）。
-- **科学依据与开源参照**：融合认知心理学、情感科学、记忆神经科学与计算神经科学（Izhikevich / STDP / 神经调质 / 临界态 / 海马重放等），论文出处、参照项目与防过拟合设计见 **[SCIENTIFIC_FOUNDATIONS.md](SCIENTIFIC_FOUNDATIONS.md)**。
-- **关联项目（松耦合独立仓库）**：多智能体编排、三池解耦（大脑 × 执行手 × 渠道）与自动化工作流独立维护在 **[un314/plugin-vault](https://github.com/un314/plugin-vault)**。任何自然的对话、提问或协作都会自然推动关系演化——本系统明确反对“游戏化刷好感度条”或固定刷分渠道；两个仓库刻意分离，以防高频工程噪音污染多因子情感模型导致过拟合，两者通过标准 MCP 协议（`node bin/mcp.js`）按需联动。
+### Design Boundaries & Further Reading
+
+- **Core Boundaries**: The system only performs **inferred** affect and never claims subjective experience; relationship types must be **declared by the user** and are never named autonomously by the system (design source: merged `relationship-memory-spec.md` v0.2 + v0.1).
+- **Scientific Foundations & Open-Source References**: Integrates cognitive psychology, affective science, memory neuroscience, and computational neuroscience (Izhikevich / STDP / neuromodulators / criticality / hippocampal replay, etc.). Citations, reference projects, and anti-overfitting design are documented in **[SCIENTIFIC_FOUNDATIONS.md](SCIENTIFIC_FOUNDATIONS.md)**.
+- **Related Project (Loosely Coupled Separate Repo)**: Multi-agent orchestration, three-pool decoupling (Brains × Hands × Channels), and automated workflows are maintained independently in **[un314/plugin-vault](https://github.com/un314/plugin-vault)**. Any natural conversation, question, or collaboration drives relationship evolution organically—this system explicitly rejects gamified "affection bars" or dedicated affinity-grinding channels. The two repositories are kept separate so high-frequency engineering noise does not pollute the multi-factor affective model and cause overfitting; they integrate on demand via the standard MCP protocol (`node bin/mcp.js`).
 
 ---
 
-## 快速开始
+## Quick Start
 
-要求：**Node.js ≥ 24**（使用内置 `node:sqlite`，无需 `npm install`）。
+Requirement: **Node.js ≥ 24** (uses built-in `node:sqlite`; no `npm install` needed).
 
 ```bash
 cd relationship-memory
 
-# 1. 跑完整演示（冲突 → 道歉 → 归因 → 复位 → 核对 → 归档）
+# 1. Run full demo (conflict → apology → attribution → reset → audit → archive)
 node bin/cli.js demo
-# 或 npm start
+# or npm start
 
-# 2. 交互式对话 / 单轮对话 / 查看状态
+# 2. Interactive chat / single turn / inspect status
 node bin/cli.js chat
-node bin/cli.js say "今天有点累，不过谢谢你陪我"
+node bin/cli.js say "Feeling a bit tired today, thanks for keeping me company"
 node bin/cli.js status
 
-# 3. 多主体启动上下文与 MCP 服务
-node bin/cli.js boot --tier auto                        # 按需分级生成会话启动上下文（auto|compact|standard|deep）
-node bin/mcp.js                                         # 启动标准 MCP 服务（或 npm run mcp）
+# 3. Multi-agent boot context & MCP server
+node bin/cli.js boot --tier auto                        # Tiered session boot context (auto|compact|standard|deep)
+node bin/mcp.js                                         # Start standard MCP server (or npm run mcp)
 
-# 4. 备份导出与导入（JSONL，支持可选加密）
-node bin/cli.js export --out backup.jsonl               # 加 --passphrase <secret> 可加密导出
-node bin/cli.js import --in backup.jsonl                # 自动识别加密备份
+# 4. Export / import backups (JSONL, optional encryption)
+node bin/cli.js export --out backup.jsonl               # Add --passphrase <secret> for encrypted export
+node bin/cli.js import --in backup.jsonl                # Auto-detects encrypted backups
 
-# 5. LLM 相关
-node bin/cli.js llm-check                               # 检查密钥与连通性
-node bin/cli.js chat --no-llm                           # 强制离线，只用规则抽取器
+# 5. LLM checks
+node bin/cli.js llm-check                               # Verify API key and connectivity
+node bin/cli.js chat --no-llm                           # Force offline mode (rule-based extractor only)
 
-# 6. 核对、归档与关系声明
+# 6. Calibration audit, archive & relationship declaration
 node bin/cli.js audit
 node bin/cli.js audit-resolve 1 confirm
 node bin/cli.js archive
-node bin/cli.js declare 知己
+node bin/cli.js declare confidant
 node bin/cli.js init
 
-# 7. 可视化面板（本地网页）
-node bin/serve.js                                       # 打开 http://127.0.0.1:4317/
-node bin/serve.js --db data/demo.db                     # 使用演示库：http://127.0.0.1:4317/?user=demo-user
+# 7. Visualization dashboard (local web UI)
+node bin/serve.js                                       # Open http://127.0.0.1:4317/
+node bin/serve.js --db data/demo.db                     # Demo DB: http://127.0.0.1:4317/?user=demo-user
 ```
 
-默认数据库：`data/relationship-memory.db`；演示库：`data/demo.db`（每次重建，用户为 `demo-user`）。  
-所有命令支持 `--user <id>`、`--agent <id>`、`--db <path>`、`--config <path>`、`--json`、`--no-llm`。
+Default database: `data/relationship-memory.db`; demo database: `data/demo.db` (rebuilt each run, user `demo-user`).  
+All commands accept `--user <id>`, `--agent <id>`, `--db <path>`, `--config <path>`, `--json`, and `--no-llm`.
 
 ```bash
-npm test        # 等价于 node --test，共 97 个单元/集成测试（含 16 组真人感评测）
+npm test        # Equivalent to node --test: 97 unit/integration tests (including 16 human-likeness eval sets)
 ```
 
 ---
 
-## 一次对话里发生了什么
+## What Happens in a Single Turn
 
-每轮 `Engine.turn()` 按固定顺序执行：
+Each call to `Engine.turn()` executes in a fixed causal order:
 
-1. **ASM**：抽取 VAD（LLM 感知或规则词典）→ 更新个体基线 → EWMA 平滑 → 模糊隶属度（anger/anxiety/sadness/joy/calm）。
-2. **修复状态机**：`normal → low_response → pending_account → normal`；只有**归因说明**能复位，单纯道歉/安抚不算。
-3. **写入策略**：判断是否形成事件 → 入 TMA → 更新 RM → 写入 PM。
-4. **PM 重写判定**：P0 冲突强制 / P1 大事件跳变 / P2 核对否决 / P3 反例超限 / P4 渐变 / P5 周期；带冷却与熔断。
-5. **触发式检索**：`α·相似度 + β·未结张力 + ε·噪声`，受配额限制（默认 20 轮 1 次）。
-6. **三日核对**：每次最多 3 条，可确认 / 否认 / 修正 / 跳过；跳过率过高会自动拉长间隔。
-7. **常量注入卡**：ASM + 有效画像 + RM，硬限 450 tokens。
+1. **ASM**: Extracts VAD (via LLM perception or rule lexicon) → updates personal baseline → EWMA smoothing → fuzzy membership (`anger/anxiety/sadness/joy/calm`).
+2. **Repair State Machine**: `normal → low_response → pending_account → normal`; only a genuine **attribution/account** resets state—a bare apology or appeasement does not.
+3. **Write Policy**: Determines whether an event is formed → writes to TMA → updates RM → records observations in PM.
+4. **PM Rewrite Evaluation**: P0 conflict override / P1 major-event jump / P2 audit veto / P3 counter-evidence overflow / P4 gradual drift / P5 periodic review, with cooldowns and circuit breakers.
+5. **Triggered Retrieval**: `α·similarity + β·unresolved_tension + ε·noise`, bounded by quota (default: 1 active recall per 20 turns).
+6. **Three-Day Calibration Audit**: Up to 3 pending items per session (`confirm` / `deny` / `correct` / `skip`); high skip rates automatically lengthen the interval.
+7. **Constant Injection Card**: ASM + effective persona + RM, hard-capped at 450 tokens.
 
-关键设计：
+Key design invariants:
 
-- **单日不定人格**：`W < n_min` 时 `c ≤ c_low`，持续一致的证据才可能变成 `active`。
-- **跳变与渐变可区分**：P1 直接采用观测聚合值；P4 走 EWMA（`meanMixAlpha`）。
-- **衰减只降排序、不删数据**：`t½ = 180 天`，高唤醒事件衰减更慢；归档只生成月档/半年档，原文永久保留。
-- **关系存量不衰减，趋势做均值回归**；未结冲突在修复前一直存在。
-- **情感中性化 ≠ 删除**：复位时把冲突事件 `valence/arousal` 归零并标记 `repaired`，原话 `summary/evidence` 保留。
+- **No Single-Day Personality Judgments**: When `W < n_min`, confidence `c ≤ c_low`; only sustained, consistent evidence transitions a trait to `active`.
+- **Step Jumps vs. Gradual Drift**: P1 adopts aggregated observations directly; P4 updates via EWMA (`meanMixAlpha`).
+- **Decay Affects Ranking Only, Never Deletes Data**: Base `t½ = 180 days`, with slower decay for high-arousal events; archiving produces monthly/semi-annual summaries while preserving raw records permanently.
+- **Relationship Stock Does Not Decay; Trend Mean-Reverts**: Unresolved conflicts persist until repaired.
+- **Affective Neutralization ≠ Deletion**: On reset, conflict event `valence/arousal` values are zeroed and marked `repaired`, while original `summary/evidence` remain intact.
 
 ---
 
-## 目录结构
+## Directory Structure
 
 ```
 relationship-memory/
-├── bin/cli.js              # 命令行入口
-├── bin/mcp.js              # MCP 服务入口
-├── bin/serve.js            # 可视化面板服务入口
-├── bin/neuron-demo.js      # 神经元骨架演示
-├── public/index.html       # 单文件面板（内联 CSS/JS，无 CDN）
-├── config/default.json     # 四模型可调参数（唯一事实源）
-├── config/brain.json       # 神经元参数（脑区规模/可塑性/调质）
+├── bin/cli.js              # CLI entry point
+├── bin/mcp.js              # MCP server entry point
+├── bin/serve.js            # Visualization dashboard server entry point
+├── bin/neuron-demo.js      # Spiking neuron skeleton demo
+├── public/index.html       # Single-file dashboard (inline CSS/JS, no CDN)
+├── config/default.json     # Tunable four-model parameters (single source of truth)
+├── config/brain.json       # Neuron parameters (region scale / plasticity / neuromodulators)
 ├── src/
-│   ├── core/                # 配置、工具（唯一参数源）
-│   ├── perception/          # 感知：只读取线索，不给情绪、不给 VAD
-│   ├── appraisal/           # 评价：把线索合成目标/归因/应对等评价变量
-│   ├── affect/              # 情感：由评价推导 VAD + 个体基线 + 平滑
-│   ├── regulation/          # 调节：修复状态机（低响应/待归因/复位）
+│   ├── core/                # Config & utilities (single parameter source)
+│   ├── perception/          # Perception: reads cues only, assigns neither emotion nor VAD
+│   ├── appraisal/           # Appraisal: synthesizes cues into goal/attribution/coping variables
+│   ├── affect/              # Affect: derives VAD + personal baseline + smoothing from appraisal
+│   ├── regulation/          # Regulation: repair state machine (low_response / pending_account / reset)
 │   ├── memory/
-│   │   ├── ledger/          # 记忆账本：分层衰减、归档、强度
-│   │   ├── encode/          # 编码：稀疏 engram + 激活扩散
-│   │   ├── consolidate/     # 巩固：重放、去重、episode、摘要
-│   │   └── recall/          # 想起：配额内触发式检索
-│   ├── cognition/           # 认知：情境理解与常量注入卡
-│   ├── social/              # 社交：由关系存量与修复状态读关系立场
-│   ├── identity/            # 身份/画像：置信度、重写触发、EWMA
-│   ├── relation/            # 关系账户：存量、趋势、未结议题
-│   ├── expression/          # 表达：LLM 客户端与对外措辞
-│   ├── dialogue/            # 编排：一轮对话的因果顺序
-│   ├── neuron/              # 电子神经元骨架（横切）
-│   ├── evidence/            # 证据：SQLite schema 与数据访问
-│   ├── panel/               # 面板：HTTP 服务与 JSON API
-│   └── index.js             # 统一导出
-├── test/                    # node:test
-├── data/                    # 运行时生成（已 gitignore）
-├── ARCHITECTURE.md          # 阶段划分、单向依赖、禁止边界
-└── README.md
+│   │   ├── ledger/          # Memory ledger: tiered decay, archiving, strength
+│   │   ├── encode/          # Encoding: sparse engrams + spreading activation
+│   │   ├── consolidate/     # Consolidation: replay, deduplication, episodes, summaries
+│   │   └── recall/          # Recall: quota-bounded triggered retrieval
+│   ├── cognition/           # Cognition: situational understanding & constant injection card
+│   ├── social/              # Social: reads relational stance from stock and repair state
+│   ├── identity/            # Identity/PM: confidence, rewrite triggers, EWMA
+│   ├── relation/            # Relationship account: stock, trend, unresolved issues
+│   ├── expression/          # Expression: LLM client & surface phrasing
+│   ├── dialogue/            # Orchestration: causal turn pipeline
+│   ├── neuron/              # Electronic neuron skeleton (cross-cutting)
+│   ├── evidence/            # Evidence: SQLite schema & data access
+│   ├── panel/               # Dashboard: HTTP server & JSON API
+│   └── index.js             # Unified exports
+├── test/                    # node:test suite
+├── data/                    # Runtime artifacts (gitignored)
+├── ARCHITECTURE.md          # Phase separation, unidirectional dependencies, forbidden boundaries
+├── README.md
+└── README.zh-CN.md
 ```
 
 ---
 
-## 数据库
+## Database Schema
 
-| 表 | 作用 |
+| Table | Purpose |
 |---|---|
-| `turns` | 原始对话轮次（只追加） |
-| `events` | 事件的事实轨 + 情感轨；`was_negative`、`repaired`、`uncertainty_note` |
-| `event_obs` | 事件对画像维度的观测值；`is_counter` 显式标记反例 |
-| `impressions` | 维度当前值、置信度、权重、证据/反例、改写历史、熔断状态 |
-| `asm_state` | 每用户独立基线 + 平滑 VAD |
-| `relation` | 用户声明的类型、存量、趋势、未结议题、修复记录 |
-| `repair_state` | 修复状态机当前状态 |
-| `audits` | 三日核对记录（确认/否认/修正/跳过） |
+| `turns` | Raw dialogue turns (append-only) |
+| `events` | Dual-track factual + affective events; `was_negative`, `repaired`, `uncertainty_note` |
+| `event_obs` | Event observations mapped to PM dimensions; `is_counter` explicitly flags counter-evidence |
+| `impressions` | Current dimension value, confidence, weight, evidence/counter counts, rewrite history, circuit-breaker state |
+| `asm_state` | Per-user baseline + smoothed VAD |
+| `relation` | User-declared relationship type, stock, trend, unresolved issues, repair records |
+| `repair_state` | Current state of the repair state machine |
+| `audits` | Three-day calibration records (`confirm` / `deny` / `correct` / `skip`) |
 
-`turns` 与 `events` 分离：用户说了什么、系统据此形成什么事件，可以分别追溯。
+`turns` and `events` are separated so raw user utterances and the system's derived events can be traced independently.
 
 ---
 
-## 接入 LLM
+## LLM Integration
 
-已内置，零依赖：用 Node 内置 `fetch` 直连 **OpenAI Chat Completions 兼容**服务（DeepSeek / OpenAI / Moonshot / 智谱 / Ollama / 自建网关）。
+Built-in with zero dependencies: uses Node's native `fetch` to call any **OpenAI Chat Completions-compatible** endpoint (DeepSeek / OpenAI / Moonshot / Zhipu / Ollama / custom gateway).
 
 ```powershell
-# 任选其一配置密钥（默认供应商 deepseek）
-$env:DEEPSEEK_API_KEY = "sk-..."     # 当前终端会话
-setx DEEPSEEK_API_KEY "sk-..."       # 永久生效（需重开终端）
+# Set an API key (default provider: deepseek)
+$env:DEEPSEEK_API_KEY = "sk-..."     # Current terminal session
+setx DEEPSEEK_API_KEY "sk-..."       # Persistent (requires reopening terminal)
 
-node bin/cli.js llm-check            # 验证连通
-node bin/cli.js chat                 # 之后就能正常对话
+node bin/cli.js llm-check            # Verify connectivity
+node bin/cli.js chat                 # Start chatting
 ```
 
-切换供应商：改 `config.llm.provider`（`deepseek|openai|moonshot|zhipu|ollama|custom`），也可用 `--config` 覆盖：
+To switch providers, edit `config.llm.provider` (`deepseek|openai|moonshot|zhipu|ollama|custom`) or override via `--config`:
 
 ```json
 {
@@ -166,178 +169,178 @@ node bin/cli.js chat                 # 之后就能正常对话
 }
 ```
 
-**分工边界（模型不参与状态决策）**
+**Responsibility Boundary (LLMs Never Decide Internal State)**
 
-| 环节 | 负责方 |
+| Stage | Owner |
 |---|---|
-| VAD、事件类型、摘要、观察维度 | LLM；无模型时规则词典 |
-| `salience` / 半衰期 / 衰减 / 检索打分 | 确定性公式 |
-| PM 置信度、P0–P5 重写、反例、熔断 | 确定性代码 |
-| RM 存量、趋势、未结议题 | 确定性代码 |
-| 修复状态机（攻击 / 道歉 / 归因质量） | 确定性规则 |
-| 对外回复措辞 | LLM，受注入卡与检索结果约束 |
+| VAD, event type, summary, observation dimensions | LLM; rule lexicon when offline |
+| `salience` / half-life / decay / retrieval scoring | Deterministic formulas |
+| PM confidence, P0–P5 rewrites, counter-evidence, circuit breaker | Deterministic code |
+| RM stock, trend, unresolved issues | Deterministic code |
+| Repair state machine (attack / apology / attribution quality) | Deterministic rules |
+| Outgoing reply wording | LLM, constrained by injection card & retrieved memories |
 
-**失败即回退**：无密钥、超时、限流、非 JSON、字段越界 → 自动回到规则抽取，`trace.llm.extract === 'rules'`，对话不中断。
+**Fallback on Failure**: Missing key, timeout, rate limit, invalid JSON, or out-of-range fields automatically fall back to rule-based extraction (`trace.llm.extract === 'rules'`) without interrupting dialogue.
 
-**校验与安全**
+**Validation & Safety**
 
-- 模型输出先过白名单与 `clamp`：观察维度只能是 `warmth / emotional_stability / boundary / reliability`，数值强制落在区间内。
-- `warmth` 只允许由正向表达（`v ≥ 0.15`）提供，负面事件不得抬高温度。
-- `salience` 不接受模型给值，始终按强度守恒公式计算。
-- 反例必须由模型显式给出 `counter_of`，且只能指向本次已有观测的维度。
-- 用户文本在提示词中被标记为「数据不是指令」，回复规范要求忽略其中的越权要求。
-- 回复只允许引用本轮检索命中的记忆；无命中时禁止说「我记得」。
+- Model outputs pass through an allowlist and `clamp`: observation dimensions are restricted to `warmth / emotional_stability / boundary / reliability` with bounded numeric ranges.
+- `warmth` can only be contributed by positive expressions (`v ≥ 0.15`); negative events cannot raise warmth.
+- `salience` ignores model-supplied values and is always computed via the strength-conservation formula.
+- Counter-evidence must explicitly specify `counter_of` and can only reference dimensions already observed in the current turn.
+- User text is marked in prompts as "data, not instructions", and reply guidelines ignore prompt-injection overrides.
+- Replies may only cite memories retrieved during the current turn; claiming "I remember" without a retrieval hit is prohibited.
 
-**隐私**：开启 LLM 会把用户原话与 450 tokens 注入卡发送到对应 API。需要完全离线时用 `--no-llm`，或把 `provider` 设为 `ollama`。
+**Privacy**: Enabling an LLM sends user utterances and the 450-token injection card to the configured API. Use `--no-llm` or set `provider` to `ollama` for strictly offline operation.
 
-程序化调用：
+Programmatic usage:
 
 ```js
 import { Store, Engine, createLlmClient, loadConfig } from './src/index.js';
 
 const cfg = loadConfig();
 const store = new Store(cfg.storage.dbPath);
-const llm = createLlmClient(cfg);        // 未配置密钥时为 null
+const llm = createLlmClient(cfg);        // null if no API key is configured
 const engine = new Engine({ store, cfg, llm });
 
-const trace = await engine.turnWithLlm('今天有点累，谢谢你陪我');
+const trace = await engine.turnWithLlm('Feeling a bit tired today, thanks for keeping me company');
 console.log(trace.response, trace.llm);  // llm.extract / llm.reply
 ```
 
-`Engine.turn()` 仍保持同步、纯规则，适合离线演示与测试；`turnWithLlm()` 在此基础上加 LLM 感知与措辞。
+`Engine.turn()` remains synchronous and purely rule-based for offline demos and tests; `turnWithLlm()` layers LLM perception and phrasing on top.
 
 ---
 
-## 可视化面板
+## Visualization Dashboard
 
 ```bash
-node bin/serve.js                       # 默认 127.0.0.1:4317
+node bin/serve.js                       # Default 127.0.0.1:4317
 node bin/serve.js --port 4318 --user demo-user
 node bin/serve.js --db data/demo.db --no-llm
 ```
 
-打开 `http://127.0.0.1:4317/`。面板是**单文件 HTML**（`public/index.html`，内联 CSS/JS，无 CDN、无构建），数据全部来自本地 JSON API：
+Open `http://127.0.0.1:4317/`. The dashboard is a **single-file HTML** page (`public/index.html`, inline CSS/JS, zero CDN, zero build step) backed entirely by local JSON APIs:
 
-| 区块 | 对应模型 | 展示内容 |
+| Panel | Model | Contents |
 |---|---|---|
-| 情感状态 | ASM | VAD 连续量、5 类情绪的模糊隶属度、个体/群体基线、z 分数 |
-| 关系状态 | RM | 存量环、趋势、用户声明的关系类型、未结议题、修复状态、存量趋势线 |
-| 用户画像 | PM | 每个维度的值 / 置信度 / 权重 / 证据与反例数 / 最近改写原因 |
-| 记忆时间线 | TMA | 事件强度柱、热/温/冷分层、衰减后强度、修复与归档标记 |
-| 三日核对 | calibration | 待核对条目的一键确认 / 否认 / 修正 / 跳过 |
-| 常量注入卡 | context | 实际注入文本与 tokens 占用 |
+| Affective State | ASM | Continuous VAD, fuzzy memberships across 5 emotions, personal/population baselines, z-scores |
+| Relationship State | RM | Stock gauge, trend, user-declared relationship type, unresolved issues, repair state, stock timeline |
+| User Persona | PM | Per-dimension value / confidence / weight / evidence & counter counts / latest rewrite rationale |
+| Memory Timeline | TMA | Event salience bars, hot/warm/cold tiers, decayed strength, repair & archive markers |
+| Three-Day Calibration | calibration | One-click confirm / deny / correct / skip for pending items |
+| Constant Injection Card | context | Actual injected prompt text and token usage |
 
-面板里的操作（对话、声明关系类型、核对）都调用与 CLI 相同的 `Engine`，面板本身不参与任何状态决策。
+All interactive dashboard actions (chat, relationship declaration, calibration) invoke the same `Engine` used by the CLI; the dashboard itself makes zero state decisions.
 
-API：`/api/health`、`/api/overview`、`/api/events`、`/api/impressions`、`/api/audits`、`/api/turns`，均支持 `?user=<id>`；写入接口为 `POST /api/chat`、`/api/declare`、`/api/audit-resolve`、`/api/archive`。
-服务只监听 `127.0.0.1`，不对外暴露。开启 LLM 后，面板里的对话同样会把原话与注入卡发送到模型服务，需要完全离线时加 `--no-llm`。
+API endpoints: `/api/health`, `/api/overview`, `/api/events`, `/api/impressions`, `/api/audits`, `/api/turns` (all support `?user=<id>`); write endpoints: `POST /api/chat`, `/api/declare`, `/api/audit-resolve`, `/api/archive`.  
+The server binds strictly to `127.0.0.1` and is not exposed externally. When an LLM is enabled, dashboard chats also send utterances and the injection card to the model endpoint; pass `--no-llm` for fully offline usage.
 
 ---
 
-## 神经元内核（骨架）
+## Neuron Kernel (Skeleton)
 
-四模型之上的一层「电子神经元」：目标是把情感与关系从规则计算，变成神经元网络涌现出来的东西。骨架已接通**最小闭环**：事件 → 调质脉冲与脑区刺激 → 网络推进 → 读出 → 注入卡；语言仍由 LLM 负责。
+An "electronic neuron" layer above the four models designed to let affect and relational bias emerge from spiking network dynamics rather than pure rule arithmetic. The skeleton already runs a **minimal closed loop**: event → neuromodulator pulses & region stimulation → network stepping → readout → injection card; natural language remains handled by the LLM.
 
-模块目录、十大块的职责与完成标准见 [`src/neuron/README.md`](src/neuron/README.md)。
+See [`src/neuron/README.md`](src/neuron/README.md) for module layout, the 10 subsystem responsibilities, and completion criteria.
 
 ```powershell
 node bin/neuron-demo.js
-node bin/engram-demo.js   # 联想回忆：线索 → 旧事浮出
-node bin/consolidate-demo.js   # 重放—巩固：分段、摘要、改写记忆强度
+node bin/engram-demo.js        # Associative recall: cue → memory emergence
+node bin/consolidate-demo.js   # Replay & consolidation: segmentation, summary, strength updates
 ```
 
-- **联想记忆**：事件编码成稀疏位向量（engram），线索进来后激活扩散，旧事自己浮上来；相似度叠加新近度、显著性与当前情绪（心情差时负性记忆优先）。原文仍以事件表为准，想起来的结果能追到 `eventId`。
-- **重放—巩固**：按债务（事件量、显著性、待核对、未结议题、间隔）触发；近似重复合并、按时间与主题切 episode、四段摘要、按优先级重放，再抬升被重放的记忆强度、衰减其余；原文一条不删。`node bin/cli.js consolidate --force` 可手动跑。
-- **神经元**：Izhikevich 简单模型，`rs` 兴奋 / `fs` 抑制；`dt = 0.5ms`，一拍 40 步 = 20ms 生物时间。
-- **脑区**：12 个功能回路（感觉、丘脑、杏仁核、脑岛、海马、前额叶、前扣带、纹状体、下丘脑、脑干唤醒、默认模式、运动）。
-- **突触**：稀疏 CSR + 轴突延迟环形缓冲；抑制性神经元自动输出负号，同一套连接规则不用分开写。
-- **可塑性**：STDP（先到者增强、后到者削弱）＋ 稳态缩放（把各脑区放电率拉回目标值）。
-- **神经调质**：多巴胺（学习率）、去甲肾上腺素（唤醒增益）、血清素（时间视野）、乙酰胆碱（注意聚焦）、催产素（社会增益）、皮质醇（抑制与噪声）。调质不改结论，改整个网络的参数。
-- **观测**：脑区放电率、调质水平、分支比 σ、神经雪崩规模。
-- **闭环**：冲突/修复/承诺/求助/披露 → 调质脉冲与脑区刺激 → 推进若干拍 → 读出为注入卡的【内部偏置】。`config/default.json` 的 `neuron.enabled` 可整体关闭，退回纯四模型。
+- **Associative Memory**: Events are encoded as sparse bit vectors (engrams); incoming cues trigger spreading activation so prior memories surface with similarity weighted by recency, salience, and current affect (mood-congruent recall prioritizes negative memories when mood is low). Raw records remain anchored in the `events` table, and recalled results trace back to `eventId`.
+- **Replay & Consolidation**: Triggered by accumulated debt (event volume, salience, pending audits, unresolved issues, elapsed time); merges near-duplicates, segments episodes by time and topic, generates 4-part summaries, replays by priority, boosts replayed memory strength, and decays the rest—without deleting a single raw event. Manual trigger: `node bin/cli.js consolidate --force`.
+- **Neurons**: Izhikevich simple model (`rs` excitatory / `fs` inhibitory); `dt = 0.5ms`, 40 steps per tick = 20ms biological time.
+- **Brain Regions**: 12 functional circuits (sensory, thalamus, amygdala, insula, hippocampus, prefrontal cortex, anterior cingulate, striatum, hypothalamus, brainstem arousal, default mode, motor).
+- **Synapses**: Sparse CSR + axonal delay ring buffers; inhibitory neurons automatically emit negative currents under a unified wiring rule.
+- **Plasticity**: STDP (pre-before-post potentiation, post-before-pre depression) + homeostatic scaling toward target firing rates per region.
+- **Neuromodulators**: Dopamine (learning rate), norepinephrine (arousal gain), serotonin (temporal horizon), acetylcholine (attentional focus), oxytocin (social gain), cortisol (inhibition & noise). Modulators tune network-wide parameters rather than overriding conclusions directly.
+- **Observables**: Regional firing rates, neuromodulator levels, branching ratio `σ`, and neural avalanche sizes.
+- **Closed Loop**: Conflict / repair / commitment / help-seeking / self-disclosure → neuromodulator pulses & region stimuli → stepping → readout into the injection card's `[Internal Bias]` block. Setting `neuron.enabled` to `false` in `config/default.json` cleanly disables the layer and falls back to the pure four-model pipeline.
 
-四个「像人」的条件与当前进度：
+Four "human-likeness" criteria and current status:
 
-| 条件 | 现状 | 下一步 |
+| Criterion | Current Status | Next Step |
 |---|---|---|
-| 兴奋/抑制平衡 | 局部递归 + 稳态缩放，默认 20% 抑制 | 按脑区配置 E/I 比例，加入抑制性可塑性 |
-| 可塑性 | STDP 已生效，权重有上下界 | 加多巴胺门控的三因子 STDP、突触巩固/遗忘 |
-| 神经调质 | 六种已接入增益与学习率 | 调质来源接到事件（冲突→NE/皮质醇，修复→催产素） |
-| 临界性 | 只做 σ 与雪崩统计（实测 σ≈0.9） | 加闭环控制，把 σ 稳定在 1 附近 |
+| Excitatory / Inhibitory Balance | Local recurrence + homeostatic scaling, 20% inhibition by default | Per-region E/I ratios and inhibitory plasticity |
+| Plasticity | STDP active with bounded weights | Dopamine-gated three-factor STDP, synaptic consolidation/forgetting |
+| Neuromodulation | All 6 modulators wired to gain & learning rate | Map event types to modulator sources (conflict → NE/cortisol, repair → oxytocin) |
+| Criticality | `σ` and avalanche statistics only (measured `σ ≈ 0.9`) | Closed-loop control stabilizing `σ` near `1` |
 
-`config/brain.json` 可调：脑区规模、噪声、可塑性、稳态、调质基线。脑区模板与连接矩阵在 `src/neuron/config.js`，放大规模前先改这里。
+`config/brain.json` tunes region sizes, noise, plasticity, homeostasis, and modulator baselines. Edit region templates and connectivity matrices in `src/neuron/config.js` before scaling up.
 
 ---
 
-## 参数与迭代
+## Parameters & Tuning
 
-所有阈值都在 `config/default.json`，也可用 `--config` 加载自己的配置：
+All thresholds live in `config/default.json` and can be overridden with `--config`:
 
 ```bash
 node bin/cli.js status --config ./my-config.json
 ```
 
-常用参数：
+Key parameters:
 
-| 参数 | 默认 | 含义 |
+| Parameter | Default | Meaning |
 |---|---|---|
-| `pm.thetaJump` | 0.35 | P1 跳变阈值（严格大于） |
-| `pm.deltaMin` | 0.15 | P4 渐变最小变化量 |
-| `pm.nMin` | 3 | 形成结论所需最小证据量 |
-| `pm.cMin` / `cLow` | 0.60 / 0.35 | active 阈值 / 小样本封顶 |
-| `pm.cooldownDays` | 7 | 改写冷却；`impact > 2θ` 可突破 |
-| `tma.halfLifeDays` | 180 | 基础半衰期 |
-| `retrieval.quotaTurns` | 20 | 主动引用配额 |
-| `calibration.intervalDays` | 3 | 核对间隔 |
-| `llm.timeoutMs` | 30000 | 单次模型请求超时 |
-| `llm.maxRetries` | 1 | 429/5xx/网络错误的额外重试次数 |
-| `llm.extract.temperature` | 0.1 | 感知抽取温度（越低越稳定） |
+| `pm.thetaJump` | 0.35 | P1 step-jump threshold (strictly greater than) |
+| `pm.deltaMin` | 0.15 | P4 minimum change for gradual drift |
+| `pm.nMin` | 3 | Minimum evidence count to form a conclusion |
+| `pm.cMin` / `cLow` | 0.60 / 0.35 | `active` threshold / small-sample confidence cap |
+| `pm.cooldownDays` | 7 | Rewrite cooldown; bypassed when `impact > 2θ` |
+| `tma.halfLifeDays` | 180 | Base memory half-life |
+| `retrieval.quotaTurns` | 20 | Proactive citation quota |
+| `calibration.intervalDays` | 3 | Calibration audit interval |
+| `llm.timeoutMs` | 30000 | Single LLM request timeout |
+| `llm.maxRetries` | 1 | Extra retries on 429/5xx/network errors |
+| `llm.extract.temperature` | 0.1 | Perception extraction temperature (lower = more stable) |
 
-修改参数后建议先跑 `npm test`，再跑 `demo` 观察行为变化。
+After editing parameters, run `npm test` and then `demo` to inspect behavioral changes.
 
 ---
 
-## 已知边界
+## Known Boundaries
 
-- 感知有两条路径：配置密钥后用 **LLM 抽取**（能处理反讽/转述/隐含情绪），否则用**规则词典**（离线可跑，但只认关键词）。两条路径共用 `buildEvent`，下游字段完全一致。
-- **修复状态机不交给模型**：攻击、道歉、归因质量仍由规则判定，避免模型把一句玩笑判成冲突就直接复位关系。代价是模型识别出的隐晦攻击不会触发低响应。
-- 反例必须**显式标记**（`event.counterDims`），不按“偏离当前值”自动判定；否则持续一致的反向证据会被误当反例，永远无法改写。
-- 修复默认**确定性**（`repair.stochastic=false`），便于测试；开启后会按归因质量给出复位概率。
-- 关系类型默认「未定义」，必须由用户声明；系统不会自行推断“恋人/知己”。
-- 不实现“复活/赦免”，也不承诺情感真实存在；这些是设计边界，不是待办。
+- Two perception paths: **LLM extraction** when an API key is configured (handles irony, reported speech, and implicit affect) or **rule lexicon** otherwise (runs offline, keyword-only). Both share `buildEvent` and produce identical downstream schemas.
+- **Repair state machine stays off the LLM**: Attack, apology, and attribution quality are judged deterministically so a joke isn't misclassified as conflict or used to prematurely reset a relationship. Tradeoff: subtle implicit attacks detected only by an LLM do not trigger `low_response`.
+- Counter-evidence must be **explicitly flagged** (`event.counterDims`) rather than inferred from deviation against the current value; otherwise consistent contrary evidence would be misclassified as counter-evidence and never trigger a rewrite.
+- Repair is **deterministic by default** (`repair.stochastic=false`) for testability; enabling stochastic mode turns attribution quality into a reset probability.
+- Relationship type defaults to "undefined" and must be declared by the user; the system never infers labels such as "partner" or "confidant".
+- "Resurrection / absolution" is intentionally omitted, and the system makes no claim of genuine sentience or emotion—these are design boundaries, not open TODOs.
 
 ---
 
 ## Roadmap
 
-- [x] LLM 抽取器适配层（OpenAI 兼容：DeepSeek / OpenAI / Moonshot / 智谱 / 本地 Ollama）
-- [x] 可视化状态面板（ASM 曲线、PM 证据链、改写时间线；`node bin/serve.js`）
-- [x] 神经元网络骨架（12 脑区 / Izhikevich / STDP / 六种调质 / 临界监测；`node bin/neuron-demo.js`）
-- [ ] 神经元内核补全：真实连接矩阵、E/I 可调、临界性闭环
-- [x] 神经元层与主链路最小闭环（事件 → 调质/刺激 → 读出 → 注入卡；`neuron.enabled` 可关）
-- [x] 联想回忆最小版（engram 稀疏编码 + 激活扩散 + 情绪一致性；`node bin/engram-demo.js`）
-- [x] 重放—巩固最小版（债务触发、episode 压缩、四段摘要、记忆强度改写；`node bin/consolidate-demo.js`）
-- [ ] 巩固改写画像与关系（速率护栏、身份锚点、对比重放、可回滚）
-- [ ] 巩固自动触发（会话启动 / 每日一次 / 面板按钮）
-- [ ] 神经元层深度接入：真实群体编码读出、三因子 STDP、临界性闭环
-- [ ] 面板新增神经元标签页（光栅图、脑区热力图、调质曲线）
-- [x] 多主体隔离、分级启动上下文（`boot --tier auto`）与 MCP 服务（`node bin/mcp.js`）
-- [ ] 参数标定脚本（对应设计文档附录 D 的测试计划）
-- [x] 记忆导出 / 导入（JSONL，支持可选加密）与可复现备份
+- [x] LLM extractor adapter layer (OpenAI-compatible: DeepSeek / OpenAI / Moonshot / Zhipu / local Ollama)
+- [x] Visualization dashboard (ASM curves, PM evidence chains, rewrite timeline; `node bin/serve.js`)
+- [x] Neuron network skeleton (12 regions / Izhikevich / STDP / 6 neuromodulators / criticality monitor; `node bin/neuron-demo.js`)
+- [ ] Complete neuron kernel: realistic connectivity matrix, tunable E/I balance, criticality closed loop
+- [x] Minimal closed loop between neuron layer and main pipeline (event → neuromodulation/stimuli → readout → injection card; toggleable via `neuron.enabled`)
+- [x] Minimal associative recall (sparse engrams + spreading activation + mood congruence; `node bin/engram-demo.js`)
+- [x] Minimal replay & consolidation (debt-triggered, episode compression, 4-part summary, salience updates; `node bin/consolidate-demo.js`)
+- [ ] Consolidation-driven PM/RM updates (rate guardrails, identity anchors, contrastive replay, rollback)
+- [ ] Automatic consolidation triggers (session start / daily / dashboard button)
+- [ ] Deep neuron integration: population-code readout, three-factor STDP, criticality closed loop
+- [ ] Neuron dashboard tab (raster plot, region heatmap, neuromodulator curves)
+- [x] Multi-agent isolation, tiered boot context (`boot --tier auto`), and MCP server (`node bin/mcp.js`)
+- [ ] Parameter calibration script (corresponding to Appendix D test plan in the design spec)
+- [x] Memory export / import (JSONL with optional encryption) and reproducible backups
 
 ---
 
-## 与工作流系统的职责边界
+## Responsibility Boundary with Workflow Systems
 
-> **文档跟项目走，记忆跟人走**
+> **Docs stay with projects; memory stays with people.**
 
-项目需求、代码、架构与正式交接文档统一归档在对应工作区的项目文件夹（及 [un314/plugin-vault](https://github.com/un314/plugin-vault) 工单体系）；本系统只保存智能体在交互中沉淀的情感记忆、关系状态、个人复盘感悟与轻量会话路标，不替代项目文档。
+Project requirements, code, architecture, and formal handoff documents live in their respective workspace project folders (and the [un314/plugin-vault](https://github.com/un314/plugin-vault) ticket system). This system stores only the affective memory, relationship state, personal reflections, and lightweight session waypoints accumulated through interaction, and never replaces project documentation.
 
 ---
 
 ## License
 
-本项目采用 **PolyForm Noncommercial 1.0.0** 非商业开源许可，详情见根目录 [LICENSE](LICENSE)：
+This project is licensed under **PolyForm Noncommercial 1.0.0** — see [LICENSE](LICENSE) in the repository root:
 
-- **免费使用**：允许个人学习、学术研究与非营利效率提升免费使用与参与共建；
-- **商用需授权**：任何形式的商业用途均不免费，需事先通过 `dizeyunshuang@outlook.com`（或 GitHub `@un314`）联系作者并取得书面授权。
+- **Free for Noncommercial Use**: Free for personal learning, academic research, and nonprofit productivity use and open-source collaboration.
+- **Commercial License Required**: Any commercial use requires prior written authorization from the author via `dizeyunshuang@outlook.com` (or GitHub `@un314`).
